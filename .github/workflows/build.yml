@@ -37,7 +37,7 @@ jobs:
 
           # Always install to /Library/Audio/Plug-Ins, never "relocate" to an old copy elsewhere
           pkgbuild --analyze --root pkgroot components.plist
-          N=$(grep -c "BundleIsRelocatable" components.plist)
+          N=$(/usr/libexec/PlistBuddy -c "Print" components.plist | grep -c "BundleIsRelocatable" || true)
           for ((i=0; i<N; i++)); do /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" components.plist; done
 
           pkgbuild --root pkgroot --component-plist components.plist --scripts pkgscripts \
