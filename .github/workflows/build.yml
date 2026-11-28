@@ -7,14 +7,8 @@ on:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            name: macOS
-    runs-on: ${{ matrix.os }}
-    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    name: macOS
 
     steps:
       - uses: actions/checkout@v4
@@ -25,12 +19,40 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Upload plugins
+      - name: Make DMG
+        run: |
+          set -e
+          ART="build/SJAMRepeater_artefacts/Release"
+          STAGE="dmg"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+
+          cp -R "$ART/VST3/SJAM Repeater.vst3" "$STAGE/"
+          cp -R "$ART/AU/SJAM Repeater.component" "$STAGE/"
+          codesign --force --deep --sign - "$STAGE/SJAM Repeater.vst3" "$STAGE/SJAM Repeater.component"
+
+          cat > "$STAGE/Install SJAM Repeater.command" <<'EOF'
+          #!/bin/bash
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          VST3="$HOME/Library/Audio/Plug-Ins/VST3"
+          AU="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$VST3" "$AU"
+          rm -rf "$VST3/SJAM Repeater.vst3" "$AU/SJAM Repeater.component"
+          cp -R "$DIR/SJAM Repeater.vst3" "$VST3/"
+          cp -R "$DIR/SJAM Repeater.component" "$AU/"
+          xattr -dr com.apple.quarantine "$VST3/SJAM Repeater.vst3" "$AU/SJAM Repeater.component" 2>/dev/null
+          killall -9 AudioComponentRegistrar 2>/dev/null
+          echo ""
+          echo "SJAM Repeater installed (VST3 + AU). Restart your DAW."
+          echo ""
+          read -n 1 -s -r -p "Press any key to close..."
+          EOF
+          chmod +x "$STAGE/Install SJAM Repeater.command"
+
+          hdiutil create -volname "SJAM Repeater" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "SJAM-Repeater.dmg"
+
+      - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
-          name: SJAM-Repeater-${{ matrix.name }}
-          path: |
-            build/SJAMRepeater_artefacts/Release/VST3/
-            build/SJAMRepeater_artefacts/Release/AU/
+          name: SJAM-Repeater-macOS-dmg
+          path: SJAM-Repeater.dmg
           if-no-files-found: error
-          
