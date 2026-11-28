@@ -22,14 +22,14 @@ jobs:
       - name: Make installer (.pkg inside a .dmg)
         run: |
           set -e
-          ART="build/SJAMRepeater_artefacts/Release"
-          VERSION="1.0.0"
+          ART="build/GrimRepeater_artefacts/Release"
+          VERSION="2.0.0"
           rm -rf pkgroot pkgscripts dmg && mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components pkgscripts dmg
 
           # Plugins go into the system-wide plug-in folders
-          cp -R "$ART/VST3/SJAM Repeater.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
-          cp -R "$ART/AU/SJAM Repeater.component" pkgroot/Library/Audio/Plug-Ins/Components/
-          codesign --force --deep --sign - "pkgroot/Library/Audio/Plug-Ins/VST3/SJAM Repeater.vst3" "pkgroot/Library/Audio/Plug-Ins/Components/SJAM Repeater.component"
+          cp -R "$ART/VST3/Grim Repeater v2.0.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
+          cp -R "$ART/AU/Grim Repeater v2.0.component" pkgroot/Library/Audio/Plug-Ins/Components/
+          codesign --force --deep --sign - "pkgroot/Library/Audio/Plug-Ins/VST3/Grim Repeater v2.0.vst3" "pkgroot/Library/Audio/Plug-Ins/Components/Grim Repeater v2.0.component"
 
           # After install, make Logic / GarageBand rescan Audio Units
           printf '#!/bin/bash\nkillall -9 AudioComponentRegistrar 2>/dev/null\nexit 0\n' > pkgscripts/postinstall
@@ -41,14 +41,14 @@ jobs:
           for ((i=0; i<N; i++)); do /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" components.plist; done
 
           pkgbuild --root pkgroot --component-plist components.plist --scripts pkgscripts \
-            --identifier com.sjamaudio.repeater --version "$VERSION" --install-location / SJAMRepeater-component.pkg
-          productbuild --package SJAMRepeater-component.pkg "dmg/Install SJAM Repeater.pkg"
+            --identifier com.sjamaudio.grimrepeater --version "$VERSION" --install-location / GrimRepeater-component.pkg
+          productbuild --package GrimRepeater-component.pkg "dmg/Install Grim Repeater v2.0.pkg"
 
-          hdiutil create -volname "SJAM Repeater" -srcfolder dmg -fs HFS+ -format UDZO -ov "SJAM-Repeater.dmg"
+          hdiutil create -volname "Grim Repeater v2.0" -srcfolder dmg -fs HFS+ -format UDZO -ov "Grim-Repeater-v2.0.dmg"
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
-          name: SJAM-Repeater-macOS-dmg
-          path: SJAM-Repeater.dmg
+          name: Grim-Repeater-v2.0-macOS
+          path: Grim-Repeater-v2.0.dmg
           if-no-files-found: error

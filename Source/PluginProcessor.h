@@ -42,49 +42,45 @@ public:
     /** Current ducking gain reduction in dB (for the editor's meter). */
     std::atomic<float> duckReductionDb { 0.0f };
 
+    static constexpr int chunkSize = 32; // control-rate update interval (samples)
+
 private:
-    void processChunk (int start, int num, float& maxReduction);
     void updateChunkParameters (float bpm);
+    void processChunk (int start, int num, float& maxReduction);
 
     struct TapParams
     {
-        std::atomic<float>* on = nullptr;
-        std::atomic<float>* time = nullptr;
-        std::atomic<float>* sync = nullptr;
-        std::atomic<float>* division = nullptr;
-        std::atomic<float>* feedback = nullptr;
-        std::atomic<float>* level = nullptr;
-        std::atomic<float>* pan = nullptr;
-        std::atomic<float>* pingPong = nullptr;
+        std::atomic<float> *mode = nullptr, *time = nullptr, *sync = nullptr, *division = nullptr,
+                           *feedback = nullptr, *level = nullptr, *pan = nullptr, *pingPong = nullptr,
+                           *driveOn = nullptr, *drive = nullptr, *driveTone = nullptr, *driveOut = nullptr, *drivePos = nullptr,
+                           *modOn = nullptr, *modRate = nullptr, *modDepth = nullptr, *modSpread = nullptr, *modShape = nullptr,
+                           *hpf = nullptr, *lpf = nullptr, *filterQ = nullptr, *filterPos = nullptr;
     };
 
     struct Tap
     {
         sjam::DelayLine line;
-        sjam::Smoother enable, gainL, gainR;
-        bool active = false;   // still producing audio (enabled, or fading out)
+        sjam::Overdrive drive;
+        sjam::Lfo lfo;
+        sjam::ToneFilter outputFilter;
+        sjam::Smoother enable, gainL, gainR, modDepth, hpfHz, lpfHz;
+
+        bool active = false;   // producing audio (enabled, or fading out)
         bool enabled = false;
+        bool drivePost = false;
+        float driveAmount = 0.3f, driveTone = 6000.0f, driveOut = 0.0f;
+        float modRate = 0.5f;
+        double modSpread = 0.25;
+        sjam::Lfo::Shape modShape = sjam::Lfo::Shape::sine;
+        bool filterOnOutput = false;
+
+        float bufL[chunkSize] {}, bufR[chunkSize] {};
     };
 
-    // Parameters
     std::atomic<float>* pRouting = nullptr;
     std::atomic<float>* pMix = nullptr;
     std::atomic<float>* pOutput = nullptr;
-    std::atomic<float>* pDriveOn = nullptr;
-    std::atomic<float>* pDrive = nullptr;
-    std::atomic<float>* pDriveTone = nullptr;
-    std::atomic<float>* pDriveOut = nullptr;
-    std::atomic<float>* pDriveType = nullptr;
     TapParams pTap[Params::numDelays];
-    std::atomic<float>* pModOn = nullptr;
-    std::atomic<float>* pModRate = nullptr;
-    std::atomic<float>* pModDepth = nullptr;
-    std::atomic<float>* pModSpread = nullptr;
-    std::atomic<float>* pModShape = nullptr;
-    std::atomic<float>* pHpf = nullptr;
-    std::atomic<float>* pLpf = nullptr;
-    std::atomic<float>* pFilterQ = nullptr;
-    std::atomic<float>* pFilterPos = nullptr;
     std::atomic<float>* pDuckOn = nullptr;
     std::atomic<float>* pDuckThresh = nullptr;
     std::atomic<float>* pDuckRatio = nullptr;
@@ -95,26 +91,17 @@ private:
     std::atomic<float>* pDuckMakeup = nullptr;
     std::atomic<float>* pDuckSource = nullptr;
 
-    // DSP
     double sr = 44100.0;
     int maxBlock = 512;
     Tap taps[Params::numDelays];
-    sjam::Overdrive overdrive;
     sjam::Ducker ducker;
-    sjam::Lfo lfo;
-    sjam::ToneFilter outputFilter;
-    sjam::Smoother modDepth, dryGain, wetGain, outGain, hpfHz, lpfHz;
+    sjam::Smoother dryGain, wetGain, outGain;
 
-    // Per-chunk state
     bool serial = false;
-    bool filterOnOutput = false;
     bool duckOn = false;
     bool wasDuckOn = false;
-    float modRateHz = 0.5f;
-    double modSpreadCycles = 0.25;
-    sjam::Lfo::Shape modShape = sjam::Lfo::Shape::sine;
 
-    juce::AudioBuffer<float> dryBuffer, wetBuffer;
+    juce::AudioBuffer<float> dryBuffer;
     std::vector<float> detector;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RepeaterAudioProcessor)

@@ -1,70 +1,62 @@
-# SJAM Repeater
+# Grim Repeater v2.0
 
-A triple delay plugin (VST3, plus AU on macOS) by SJAM Audio, built with JUCE 8.
+SJAM Audio's triple delay plugin, built with JUCE 8. It comes as a VST3, plus an AU on macOS.
 
 ## Signal flow
 
 ```
-Input ─┬──────────────────────────────────────────────────────────────┐ (dry)
-       │                                                              │
-       └─► Pre Drive ─► Delay 1 / 2 / 3 ─► Filters* ─► Dynamic Delay ─┴─► Mix ─► Output
-                         (serial or parallel,       (ducker on the wet)
-                          modulation on each tap)
-* Filters sit either inside each tap's feedback loop or on the summed wet output.
+Input ─┬─────────────────────────────────────────────────────────────┐ (dry)
+       │                                                             │
+       ├─► Delay 1 ─┐                                                │
+       ├─► Delay 2 ─┼─► Dynamic Delay (ducker on the wet) ───────────┴─► Mix ─► Output
+       └─► Delay 3 ─┘
+            (parallel shown; in serial, Delay 1 → Delay 2 → Delay 3)
+
+Inside each delay:
+  in ─► [Drive: Pre] ─► delay line (Mod on the time, Filter in the feedback loop) ─► [Drive: Post] ─► [Filter: Out] ─► level / pan
 ```
 
-## Sections
+## Delay modules
 
-| Section | Controls |
+Each delay is a self-contained unit with its own Drive, Mod and Filter.
+
+| Control | What it does |
 |---|---|
-| **Pre Drive** | On, Drive (0 to 36 dB), Tone (500 Hz to 20 kHz), Output, Type (Soft / Tube / Hard). 2x oversampled, wet path only, so the dry signal stays clean. |
-| **Delay 1 / 2 / 3** | On, Time (1 ms to 4 s) or Sync + Division (1/32 to 1/1, with dotted and triplet values), Feedback (0 to 110 %), Level, Pan, Ping-Pong. Changing the time glides like tape. |
-| **Routing** | **Parallel**: every tap is fed from the input. **Serial**: Delay 1 feeds Delay 2, which feeds Delay 3; each tap's level sets how much of it you hear. A tap that is switched off passes the chain straight through. |
-| **Modulation** | On, Rate, Depth (0 to 10 ms of delay-time modulation), Stereo spread, Shape (Sine / Triangle / Random). Each tap runs at its own phase offset. Low depth gives chorus; slow random gives tape wow. |
-| **Filters** | High-pass (Off to 2 kHz), Low-pass (1 kHz to Off), Resonance, Position (Feedback / Output). In *Feedback*, each repeat gets darker and thinner than the last one. |
-| **Dynamic Delay** | Ducker with compressor controls: Threshold, Ratio, Knee, Attack, Hold, Release, Makeup, and Detect (Input / external Sidechain), plus a gain-reduction meter. While the source plays the repeats duck, then swell up in the gaps. Hold keeps them down between closely spaced phrases. |
-| **Master** | Routing, Mix (dry stays at unity up to 50 %, wet reaches unity at 50 %), Output. |
+| **Off / On / Link** | **Off** bypasses the delay. **On** runs it, and Drive and Mod use their own switches. **Link** turns Drive and Mod on and off together with the delay. |
+| Time / Sync + Division | 1 ms to 4 s, or tempo sync from 1/32 to 1/1 (dotted and triplet values too). Changing the time glides like tape. |
+| Feedback | 0 to 110 %. Above 100 % the repeats bloom through a soft limiter instead of running away. |
+| Level, Pan, Ping-Pong | Output level, stereo position, and repeats that bounce left and right. |
+| **Drive** (Pre / Post) | **Pre** drives the signal going into the delay. **Post** drives every repeat that comes out. The stage has low headroom, so at low settings peaks round off smoothly. Turned all the way up, it becomes a squishy, sagging fuzz. Controls: Drive, Tone, Output. |
+| **Mod** | Modulates the delay time: Rate, Depth (0 to 10 ms), Stereo spread, and Shape (Sine / Triangle / Random). Settings range from chorus to tape wow. |
+| **Filter** (Fdbk / Out) | High-pass, Low-pass and Resonance. In **Fdbk** each repeat gets darker and thinner than the last; in **Out** the filter shapes this delay's output once. |
 
-Feedback above 100 % runs into a soft limiter inside the loop. The repeats bloom and sustain rather than running away.
+## Global
+
+- **Dynamic Delay:** a ducker on the wet signal with Threshold, Ratio, Knee, Attack, Hold, Release and Makeup. **Detect** chooses between the input and an external sidechain. While the source plays, the repeats duck, then swell back up in the gaps.
+- **Master:**
+  - **Routing:** in Serial, each delay feeds the next; in Parallel, all three take the input.
+  - **Mix:** dry stays at unity up to 50 %, and wet reaches unity at 50 %.
+  - **Output:** overall output level.
 
 ## Building
 
-You need CMake 3.22+ and a C++17 compiler (Xcode on macOS, Visual Studio 2022 on Windows). JUCE 8.0.4 is downloaded automatically.
+You need CMake 3.22+ and a C++17 compiler. JUCE 8.0.4 is downloaded automatically.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
 
-The built plugin is copied to your system plugin folder (`~/Library/Audio/Plug-Ins/VST3` and `Components` on macOS). macOS builds are universal (Apple Silicon + Intel).
-
-To use an existing JUCE checkout instead of downloading it: `-DSJAM_JUCE_PATH=/path/to/JUCE`.
+GitHub Actions (`.github/workflows/build.yml`) builds a universal macOS **Grim-Repeater-v2.0.dmg** containing `Install Grim Repeater v2.0.pkg`. Download it from each run's Artifacts.
 
 ### Tests
 
 ```bash
 cmake -B build -DSJAM_BUILD_TESTS=ON
-cmake --build build --target SJAMRepeaterTests
-./build/SJAMRepeaterTests_artefacts/Release/SJAMRepeaterTests [editor.png]
+cmake --build build --target GrimRepeaterTests
+./build/GrimRepeaterTests_artefacts/Release/GrimRepeaterTests [editor.png]
 ```
 
-These offline checks cover echo timing and feedback decay, serial and parallel routing, tempo sync, the ducking depth and its recovery, stability under extreme settings, and the mono-to-stereo layout.
+## Credits
 
-### CI
-
-`.github/workflows/build.yml` builds the macOS (VST3 + AU) and Windows (VST3) plugins on every push. Download them from the run's **Artifacts**.
-
-## Layout
-
-```
-Source/
-  Parameters.h/.cpp      parameter IDs and ranges
-  PluginProcessor.*      routing, mixing, control-rate updates
-  PluginEditor.*         UI
-  DSP/DelayLine.h        stereo feedback delay (Hermite interpolation, in-loop filters, ping-pong)
-  DSP/Overdrive.h        oversampled waveshaper
-  DSP/Ducker.h           compressor-style ducker
-  DSP/Lfo.h              modulation LFO
-  DSP/Filters.h          TPT state-variable filters, DC blocker, smoothers
-Tests/TestMain.cpp       offline test runner
-```
+The title font is [Pirata One](https://fonts.google.com/specimen/Pirata+One) by Rodrigo Fuenzalida and Nicolas Massi, used under the SIL Open Font License (`Resources/Fonts/PirataOne-OFL.txt`).

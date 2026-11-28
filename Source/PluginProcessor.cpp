@@ -1,52 +1,33 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-namespace
-{
-    constexpr int chunkSize = 32; // control-rate update interval (samples)
-}
-
 RepeaterAudioProcessor::RepeaterAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",     juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output",    juce::AudioChannelSet::stereo(), true)
                           .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), false)),
-      apvts (*this, nullptr, "SJAMRepeater", Params::createLayout())
+      apvts (*this, nullptr, "GrimRepeater", Params::createLayout())
 {
     auto p = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
 
-    pRouting  = p (Params::routing);
-    pMix      = p (Params::mix);
-    pOutput   = p (Params::output);
-    pDriveOn  = p (Params::driveOn);
-    pDrive    = p (Params::drive);
-    pDriveTone= p (Params::driveTone);
-    pDriveOut = p (Params::driveOut);
-    pDriveType= p (Params::driveType);
+    pRouting = p (Params::routing);
+    pMix     = p (Params::mix);
+    pOutput  = p (Params::output);
 
     for (int i = 0; i < Params::numDelays; ++i)
     {
+        auto d = [&] (const char* name) { return p (Params::delay (i, name)); };
         auto& t = pTap[i];
-        t.on       = p (Params::delay (i, "on"));
-        t.time     = p (Params::delay (i, "time"));
-        t.sync     = p (Params::delay (i, "sync"));
-        t.division = p (Params::delay (i, "division"));
-        t.feedback = p (Params::delay (i, "feedback"));
-        t.level    = p (Params::delay (i, "level"));
-        t.pan      = p (Params::delay (i, "pan"));
-        t.pingPong = p (Params::delay (i, "pingpong"));
+        t.mode = d ("mode");            t.time = d ("time");           t.sync = d ("sync");
+        t.division = d ("division");    t.feedback = d ("feedback");   t.level = d ("level");
+        t.pan = d ("pan");              t.pingPong = d ("pingpong");
+        t.driveOn = d ("drive_on");     t.drive = d ("drive");         t.driveTone = d ("drive_tone");
+        t.driveOut = d ("drive_out");   t.drivePos = d ("drive_pos");
+        t.modOn = d ("mod_on");         t.modRate = d ("mod_rate");    t.modDepth = d ("mod_depth");
+        t.modSpread = d ("mod_spread"); t.modShape = d ("mod_shape");
+        t.hpf = d ("hpf");              t.lpf = d ("lpf");             t.filterQ = d ("filter_q");
+        t.filterPos = d ("filter_pos");
     }
-
-    pModOn     = p (Params::modOn);
-    pModRate   = p (Params::modRate);
-    pModDepth  = p (Params::modDepth);
-    pModSpread = p (Params::modSpread);
-    pModShape  = p (Params::modShape);
-
-    pHpf       = p (Params::hpf);
-    pLpf       = p (Params::lpf);
-    pFilterQ   = p (Params::filterQ);
-    pFilterPos = p (Params::filterPos);
 
     pDuckOn      = p (Params::duckOn);
     pDuckThresh  = p (Params::duckThresh);
@@ -85,35 +66,37 @@ void RepeaterAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     maxBlock = juce::jmax (samplesPerBlock, chunkSize);
 
     dryBuffer.setSize (2, maxBlock, false, true, false);
-    wetBuffer.setSize (2, maxBlock, false, true, false);
     detector.assign ((size_t) maxBlock, 0.0f);
 
     const double maxSeconds = (Params::maxDelayMs + Params::maxModDepthMs) / 1000.0 + 0.05;
-    for (auto& t : taps)
+    for (int i = 0; i < Params::numDelays; ++i)
     {
+        auto& t = taps[i];
         t.line.prepare (sr, maxSeconds);
+        t.drive.prepare (sr, chunkSize);
+        t.lfo.prepare (sr);
+        t.outputFilter.reset();
         t.enable.prepare (sr, 15.0f, 0.0f);
         t.gainL.prepare (sr, 20.0f, 0.0f);
         t.gainR.prepare (sr, 20.0f, 0.0f);
+        t.modDepth.prepare (sr, 50.0f, 0.0f);
+        t.hpfHz.prepare (sr / chunkSize, 40.0f, pTap[i].hpf->load());
+        t.lpfHz.prepare (sr / chunkSize, 40.0f, pTap[i].lpf->load());
         t.active = t.enabled = false;
     }
 
-    overdrive.prepare (sr, maxBlock);
     ducker.prepare (sr);
-    lfo.prepare (sr);
-    outputFilter.reset();
-
-    modDepth.prepare (sr, 50.0f, 0.0f);
     dryGain.prepare (sr, 20.0f, 1.0f);
     wetGain.prepare (sr, 20.0f, 1.0f);
     outGain.prepare (sr, 20.0f, 1.0f);
-    hpfHz.prepare (sr / chunkSize, 40.0f, pHpf->load());
-    lpfHz.prepare (sr / chunkSize, 40.0f, pLpf->load());
 
     updateChunkParameters (120.0f);
-    for (auto* s : { &modDepth, &dryGain, &wetGain, &outGain })
+    for (auto* s : { &dryGain, &wetGain, &outGain })
         s->snap();
-    for (auto& t : taps) { t.gainL.snap(); t.gainR.snap(); t.enable.snap(); }
+    for (auto& t : taps)
+    {
+        t.gainL.snap(); t.gainR.snap(); t.enable.snap(); t.modDepth.snap();
+    }
 }
 
 void RepeaterAudioProcessor::updateChunkParameters (float bpm)
@@ -126,31 +109,27 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
     wetGain.setTarget (m >= 0.5f ? 1.0f : 2.0f * m);
     outGain.setTarget (juce::Decibels::decibelsToGain (pOutput->load()));
 
-    // Modulation
-    const bool modOn = pModOn->load() > 0.5f;
-    modDepth.setTarget (modOn ? pModDepth->load() * 0.001f * (float) sr : 0.0f);
-    modRateHz = pModRate->load();
-    modSpreadCycles = pModSpread->load() / 360.0;
-    modShape = (sjam::Lfo::Shape) juce::jlimit (0, 2, (int) pModShape->load());
-
-    // Filters
-    hpfHz.setTarget (pHpf->load());
-    lpfHz.setTarget (pLpf->load());
-    const float hp = hpfHz.next();
-    const float lp = lpfHz.next();
-    const bool hpOn = pHpf->load() > Params::hpfOffHz + 0.5f || hp > Params::hpfOffHz + 0.5f;
-    const bool lpOn = pLpf->load() < Params::lpfOffHz - 1.0f || lp < Params::lpfOffHz - 1.0f;
-    const float q = pFilterQ->load();
-    filterOnOutput = pFilterPos->load() > 0.5f;
-    if (filterOnOutput)
-        outputFilter.set (hp, hpOn, lp, lpOn, q, sr);
-
-    // Delay taps
     for (int i = 0; i < Params::numDelays; ++i)
     {
         auto& t = taps[i];
         auto& p = pTap[i];
 
+        // Off / On / Link. In Link, Drive and Mod follow the delay's own on/off.
+        const int mode = juce::jlimit (0, 2, (int) p.mode->load());
+        const bool link = mode == Params::modeLink;
+        t.enabled = mode != Params::modeOff;
+
+        if (t.enabled && ! t.active)
+        {
+            t.line.reset();
+            t.drive.reset();
+            t.lfo.reset();
+            t.outputFilter.reset();
+            t.active = true;
+        }
+        t.enable.setTarget (t.enabled ? 1.0f : 0.0f);
+
+        // Time
         float ms = p.time->load();
         if (p.sync->load() > 0.5f)
         {
@@ -159,24 +138,43 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
         }
         ms = juce::jlimit (1.0f, Params::maxDelayMs, ms);
         t.line.setDelaySamples (ms * 0.001f * (float) sr);
-
-        t.enabled = p.on->load() > 0.5f;
-        if (t.enabled && ! t.active)
-        {
-            t.line.reset();
-            t.line.snapDelay();
-            t.active = true;
-        }
-        t.enable.setTarget (t.enabled ? 1.0f : 0.0f);
+        if (t.enable.current < 1.0e-4f) t.line.snapDelay();
 
         t.line.setFeedback (p.feedback->load() * 0.01f);
         t.line.setPingPong (p.pingPong->load() > 0.5f);
-        t.line.setFilter (hp, hpOn, lp, lpOn, q, ! filterOnOutput);
 
+        // Level / pan (balance)
         const float level = p.level->load() * 0.01f;
         const float pan = p.pan->load();
         t.gainL.setTarget (level * (pan > 0.0f ? 1.0f - pan : 1.0f));
         t.gainR.setTarget (level * (pan < 0.0f ? 1.0f + pan : 1.0f));
+
+        // Drive
+        t.drive.setOn (t.enabled && (link || p.driveOn->load() > 0.5f));
+        t.drivePost   = p.drivePos->load() > 0.5f;
+        t.driveAmount = p.drive->load() * 0.01f;
+        t.driveTone   = p.driveTone->load();
+        t.driveOut    = p.driveOut->load();
+
+        // Modulation
+        const bool modOn = t.enabled && (link || p.modOn->load() > 0.5f);
+        t.modDepth.setTarget (modOn ? p.modDepth->load() * 0.001f * (float) sr : 0.0f);
+        t.modRate   = p.modRate->load();
+        t.modSpread = p.modSpread->load() / 360.0;
+        t.modShape  = (sjam::Lfo::Shape) juce::jlimit (0, 2, (int) p.modShape->load());
+
+        // Filters
+        t.hpfHz.setTarget (p.hpf->load());
+        t.lpfHz.setTarget (p.lpf->load());
+        const float hp = t.hpfHz.next();
+        const float lp = t.lpfHz.next();
+        const bool hpOn = p.hpf->load() > Params::hpfOffHz + 0.5f || hp > Params::hpfOffHz + 0.5f;
+        const bool lpOn = p.lpf->load() < Params::lpfOffHz - 1.0f || lp < Params::lpfOffHz - 1.0f;
+        const float q = p.filterQ->load();
+        t.filterOnOutput = p.filterPos->load() > 0.5f;
+        t.line.setFilter (hp, hpOn, lp, lpOn, q, ! t.filterOnOutput);
+        if (t.filterOnOutput)
+            t.outputFilter.set (hp, hpOn, lp, lpOn, q, sr);
     }
 
     // Ducker
@@ -189,73 +187,85 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
 
 void RepeaterAudioProcessor::processChunk (int start, int num, float& maxReduction)
 {
-    float* dryL = dryBuffer.getWritePointer (0);
-    float* dryR = dryBuffer.getWritePointer (1);
-    const float* wetL = wetBuffer.getReadPointer (0);
-    const float* wetR = wetBuffer.getReadPointer (1);
+    float* dryL = dryBuffer.getWritePointer (0) + start;
+    float* dryR = dryBuffer.getWritePointer (1) + start;
 
-    for (int i = start; i < start + num; ++i)
+    float chainL[chunkSize], chainR[chunkSize];   // serial chain signal
+    float accL[chunkSize] {}, accR[chunkSize] {}; // summed wet
+    std::copy (dryL, dryL + num, chainL);
+    std::copy (dryR, dryR + num, chainR);
+
+    for (int k = 0; k < Params::numDelays; ++k)
     {
-        lfo.advance (modRateHz);
-        const float depth = modDepth.next();
+        auto& t = taps[k];
+        if (! t.active) continue; // in serial, an inactive delay passes the chain straight through
 
-        const float xL = wetL[i], xR = wetR[i];
-        float sL = xL, sR = xR;        // serial chain signal
-        float accL = 0.0f, accR = 0.0f;
+        const float* srcL = serial ? chainL : dryL;
+        const float* srcR = serial ? chainR : dryR;
+        std::copy (srcL, srcL + num, t.bufL);
+        std::copy (srcR, srcR + num, t.bufR);
 
-        for (int k = 0; k < Params::numDelays; ++k)
+        if (! t.drivePost)
+            t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
+
+        for (int i = 0; i < num; ++i)
         {
-            auto& t = taps[k];
-            const float e  = t.enable.next();
-            const float gl = t.gainL.next();
-            const float gr = t.gainR.next();
-            if (! t.active) continue;
-
+            t.lfo.advance (t.modRate);
+            const float depth = t.modDepth.next();
             float modL = 0.0f, modR = 0.0f;
             if (depth > 1.0e-3f)
             {
-                const double off = (double) k / 3.0;
                 const auto seed = (uint32_t) (k + 1);
-                modL = depth * 0.5f * (1.0f + lfo.value (modShape, off, seed));
-                modR = depth * 0.5f * (1.0f + lfo.value (modShape, off + modSpreadCycles, seed));
+                modL = depth * 0.5f * (1.0f + t.lfo.value (t.modShape, 0.0, seed));
+                modR = depth * 0.5f * (1.0f + t.lfo.value (t.modShape, t.modSpread, seed));
+            }
+            float yL, yR;
+            t.line.process (t.bufL[i], t.bufR[i], modL, modR, yL, yR);
+            t.bufL[i] = yL;
+            t.bufR[i] = yR;
+        }
+
+        if (t.drivePost)
+            t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
+
+        for (int i = 0; i < num; ++i)
+        {
+            float yL = t.bufL[i], yR = t.bufR[i];
+            if (t.filterOnOutput)
+            {
+                yL = t.outputFilter.process (yL, 0);
+                yR = t.outputFilter.process (yR, 1);
             }
 
-            const float inL = serial ? sL : xL;
-            const float inR = serial ? sR : xR;
-            float yL, yR;
-            t.line.process (inL, inR, modL, modR, yL, yR);
-
-            accL += yL * e * gl;
-            accR += yR * e * gr;
+            const float e = t.enable.next();
+            accL[i] += yL * e * t.gainL.next();
+            accR[i] += yR * e * t.gainR.next();
 
             if (serial)
             {
-                // A disabled tap passes the chain straight through.
-                sL = inL + (yL - inL) * e;
-                sR = inR + (yR - inR) * e;
+                chainL[i] += (yL - chainL[i]) * e;
+                chainR[i] += (yR - chainR[i]) * e;
             }
-
-            if (! t.enabled && e < 1.0e-4f)
-                t.active = false;
         }
 
-        if (filterOnOutput)
-        {
-            accL = outputFilter.process (accL, 0);
-            accR = outputFilter.process (accR, 1);
-        }
+        if (! t.enabled && t.enable.current < 1.0e-4f)
+            t.active = false;
+    }
 
+    for (int i = 0; i < num; ++i)
+    {
+        float wL = accL[i], wR = accR[i];
         if (duckOn)
         {
-            const float g = ducker.process (detector[(size_t) i]);
-            accL *= g;
-            accR *= g;
+            const float g = ducker.process (detector[(size_t) (start + i)]);
+            wL *= g;
+            wR *= g;
             maxReduction = juce::jmax (maxReduction, ducker.getReductionDb());
         }
 
         const float dg = dryGain.next(), wg = wetGain.next(), og = outGain.next();
-        dryL[i] = (dryL[i] * dg + accL * wg) * og;
-        dryR[i] = (dryR[i] * dg + accR * wg) * og;
+        dryL[i] = (dryL[i] * dg + wL * wg) * og;
+        dryR[i] = (dryR[i] * dg + wR * wg) * og;
     }
 }
 
@@ -284,16 +294,13 @@ void RepeaterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             if (auto b = pos->getBpm())
                 bpm = (float) *b;
 
-    const bool driveOn = pDriveOn->load() > 0.5f;
-    const auto driveType = (sjam::Overdrive::Type) juce::jlimit (0, 2, (int) pDriveType->load());
-
     float maxReduction = 0.0f;
 
     for (int offset = 0; offset < total; offset += maxBlock)
     {
         const int len = juce::jmin (maxBlock, total - offset);
 
-        // 1. Dry copy (mono input feeds both sides)
+        // Dry copy (mono input feeds both sides)
         for (int ch = 0; ch < 2; ++ch)
         {
             if (inCh > 0)
@@ -302,7 +309,7 @@ void RepeaterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 dryBuffer.clear (ch, 0, len);
         }
 
-        // 2. Ducking detector: dry input or external sidechain
+        // Ducking detector: dry input or external sidechain
         for (int n = 0; n < len; ++n)
         {
             float peak = 0.0f;
@@ -318,20 +325,12 @@ void RepeaterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             detector[(size_t) n] = peak;
         }
 
-        // 3. Wet path input -> pre-overdrive
-        wetBuffer.copyFrom (0, 0, dryBuffer, 0, 0, len);
-        wetBuffer.copyFrom (1, 0, dryBuffer, 1, 0, len);
-        if (driveOn)
-            overdrive.process (wetBuffer, len, pDrive->load(), pDriveTone->load(), pDriveOut->load(), driveType);
-
-        // 4. Delays, filters, modulation, ducking, mix (control-rate chunks)
         for (int start = 0; start < len; start += chunkSize)
         {
             updateChunkParameters (bpm);
             processChunk (start, juce::jmin (chunkSize, len - start), maxReduction);
         }
 
-        // 5. Output
         if (outCh >= 2)
         {
             mainOut.copyFrom (0, offset, dryBuffer, 0, 0, len);

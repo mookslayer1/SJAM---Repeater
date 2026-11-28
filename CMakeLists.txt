@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(SJAMRepeater VERSION 1.0.0 LANGUAGES C CXX)
+project(GrimRepeater VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,14 +34,17 @@ else()
     set(SJAM_FORMATS VST3)
 endif()
 
-juce_add_plugin(SJAMRepeater
+juce_add_binary_data(GrimRepeaterData
+    SOURCES Resources/Fonts/PirataOne-Regular.ttf)
+
+juce_add_plugin(GrimRepeater
     COMPANY_NAME                "SJAM Audio"
     COMPANY_WEBSITE             "https://github.com/mookslayer1"
-    BUNDLE_ID                   "com.sjamaudio.repeater"
+    BUNDLE_ID                   "com.sjamaudio.grimrepeater"
     PLUGIN_MANUFACTURER_CODE    Sjam
-    PLUGIN_CODE                 Rptr
-    PRODUCT_NAME                "SJAM Repeater"
-    DESCRIPTION                 "Triple delay with drive, modulation, filters and ducking"
+    PLUGIN_CODE                 Grim
+    PRODUCT_NAME                "Grim Repeater v2.0"
+    DESCRIPTION                 "Triple delay with per-delay drive, modulation and filters, plus ducking"
     FORMATS                     ${SJAM_FORMATS}
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            FALSE
@@ -52,21 +55,21 @@ juce_add_plugin(SJAMRepeater
     AU_MAIN_TYPE                kAudioUnitType_Effect
     COPY_PLUGIN_AFTER_BUILD     TRUE)
 
-target_sources(SJAMRepeater PRIVATE
+target_sources(GrimRepeater PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Parameters.cpp)
 
-target_include_directories(SJAMRepeater PRIVATE Source)
+target_include_directories(GrimRepeater PRIVATE Source)
 
-target_compile_definitions(SJAMRepeater PUBLIC
+target_compile_definitions(GrimRepeater PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0)
 
-target_link_libraries(SJAMRepeater
+target_link_libraries(GrimRepeater
     PRIVATE
+        GrimRepeaterData
         juce::juce_audio_processors
         juce::juce_dsp
         juce::juce_gui_basics
@@ -81,18 +84,19 @@ target_link_libraries(SJAMRepeater
 option(SJAM_BUILD_TESTS "Build the offline DSP test runner" OFF)
 
 if(SJAM_BUILD_TESTS)
-    juce_add_console_app(SJAMRepeaterTests PRODUCT_NAME "SJAMRepeaterTests")
-    target_sources(SJAMRepeaterTests PRIVATE
+    juce_add_console_app(GrimRepeaterTests PRODUCT_NAME "GrimRepeaterTests")
+    target_sources(GrimRepeaterTests PRIVATE
         Tests/TestMain.cpp
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/Parameters.cpp)
-    target_include_directories(SJAMRepeaterTests PRIVATE Source)
-    target_compile_definitions(SJAMRepeaterTests PRIVATE
-        JucePlugin_Name="SJAM Repeater"
+    target_include_directories(GrimRepeaterTests PRIVATE Source)
+    target_compile_definitions(GrimRepeaterTests PRIVATE
+        JucePlugin_Name="Grim Repeater"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0)
-    target_link_libraries(SJAMRepeaterTests PRIVATE
+    target_link_libraries(GrimRepeaterTests PRIVATE
+        GrimRepeaterData
         juce::juce_audio_processors
         juce::juce_dsp
         juce::juce_gui_basics

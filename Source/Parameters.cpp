@@ -44,7 +44,7 @@ namespace
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    const int v = 1; // parameter version hint
+    const int v = 1;
 
     // ---------------- Master ----------------
     layout.add (std::make_unique<APC> (juce::ParameterID { routing, v }, "Routing",
@@ -56,21 +56,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                        juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                        Attr().withStringFromValueFunction (formatDb)));
 
-    // ---------------- Pre-overdrive ----------------
-    layout.add (std::make_unique<APB> (juce::ParameterID { driveOn, v }, "Drive On", false));
-    layout.add (std::make_unique<APF> (juce::ParameterID { drive, v }, "Drive",
-                                       juce::NormalisableRange<float> (0.0f, 36.0f, 0.1f), 12.0f,
-                                       Attr().withStringFromValueFunction (formatDb)));
-    layout.add (std::make_unique<APF> (juce::ParameterID { driveTone, v }, "Drive Tone",
-                                       skewed (500.0f, 20000.0f, 4000.0f), 8000.0f,
-                                       Attr().withStringFromValueFunction (formatHz)));
-    layout.add (std::make_unique<APF> (juce::ParameterID { driveOut, v }, "Drive Output",
-                                       juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
-                                       Attr().withStringFromValueFunction (formatDb)));
-    layout.add (std::make_unique<APC> (juce::ParameterID { driveType, v }, "Drive Type",
-                                       juce::StringArray { "Soft", "Tube", "Hard" }, 0));
-
-    // ---------------- Delay lines ----------------
+    // ---------------- Delay modules ----------------
     juce::StringArray divNames;
     for (auto& d : divisions) divNames.add (d.name);
 
@@ -81,52 +67,68 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     for (int i = 0; i < numDelays; ++i)
     {
         const juce::String n = "Delay " + juce::String (i + 1) + " ";
+        auto id = [i] (const char* name) { return juce::ParameterID { delay (i, name), 1 }; };
 
-        layout.add (std::make_unique<APB> (juce::ParameterID { delay (i, "on"), v }, n + "On", i == 0));
-        layout.add (std::make_unique<APF> (juce::ParameterID { delay (i, "time"), v }, n + "Time",
+        // Core
+        layout.add (std::make_unique<APC> (id ("mode"), n + "Mode",
+                                           juce::StringArray { "Off", "On", "Link" }, i == 0 ? modeOn : modeOff));
+        layout.add (std::make_unique<APF> (id ("time"), n + "Time",
                                            skewed (1.0f, maxDelayMs, 500.0f, 0.1f), defaultTimes[i],
                                            Attr().withStringFromValueFunction (formatMs)));
-        layout.add (std::make_unique<APB> (juce::ParameterID { delay (i, "sync"), v }, n + "Sync", false));
-        layout.add (std::make_unique<APC> (juce::ParameterID { delay (i, "division"), v }, n + "Division",
-                                           divNames, defaultDivs[i]));
-        layout.add (std::make_unique<APF> (juce::ParameterID { delay (i, "feedback"), v }, n + "Feedback",
+        layout.add (std::make_unique<APB> (id ("sync"), n + "Sync", false));
+        layout.add (std::make_unique<APC> (id ("division"), n + "Division", divNames, defaultDivs[i]));
+        layout.add (std::make_unique<APF> (id ("feedback"), n + "Feedback",
                                            juce::NormalisableRange<float> (0.0f, 110.0f, 0.1f), 35.0f,
                                            Attr().withStringFromValueFunction (formatPercent)));
-        layout.add (std::make_unique<APF> (juce::ParameterID { delay (i, "level"), v }, n + "Level",
+        layout.add (std::make_unique<APF> (id ("level"), n + "Level",
                                            juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f), 80.0f,
                                            Attr().withStringFromValueFunction (formatPercent)));
-        layout.add (std::make_unique<APF> (juce::ParameterID { delay (i, "pan"), v }, n + "Pan",
+        layout.add (std::make_unique<APF> (id ("pan"), n + "Pan",
                                            juce::NormalisableRange<float> (-1.0f, 1.0f, 0.01f), defaultPans[i],
                                            Attr().withStringFromValueFunction (formatPan)));
-        layout.add (std::make_unique<APB> (juce::ParameterID { delay (i, "pingpong"), v }, n + "Ping-Pong", false));
+        layout.add (std::make_unique<APB> (id ("pingpong"), n + "Ping-Pong", false));
+
+        // Drive
+        layout.add (std::make_unique<APB> (id ("drive_on"), n + "Drive On", false));
+        layout.add (std::make_unique<APF> (id ("drive"), n + "Drive",
+                                           juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f), 30.0f,
+                                           Attr().withStringFromValueFunction (formatPercent)));
+        layout.add (std::make_unique<APF> (id ("drive_tone"), n + "Drive Tone",
+                                           skewed (500.0f, 20000.0f, 4000.0f), 6000.0f,
+                                           Attr().withStringFromValueFunction (formatHz)));
+        layout.add (std::make_unique<APF> (id ("drive_out"), n + "Drive Output",
+                                           juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
+                                           Attr().withStringFromValueFunction (formatDb)));
+        layout.add (std::make_unique<APC> (id ("drive_pos"), n + "Drive Position",
+                                           juce::StringArray { "Pre", "Post" }, 0));
+
+        // Modulation
+        layout.add (std::make_unique<APB> (id ("mod_on"), n + "Mod On", false));
+        layout.add (std::make_unique<APF> (id ("mod_rate"), n + "Mod Rate",
+                                           skewed (0.05f, 10.0f, 1.0f, 0.01f), 0.6f,
+                                           Attr().withStringFromValueFunction ([] (float x, int) { return juce::String (x, 2) + " Hz"; })));
+        layout.add (std::make_unique<APF> (id ("mod_depth"), n + "Mod Depth",
+                                           skewed (0.0f, maxModDepthMs, 2.0f, 0.01f), 1.5f,
+                                           Attr().withStringFromValueFunction ([] (float x, int) { return juce::String (x, 2) + " ms"; })));
+        layout.add (std::make_unique<APF> (id ("mod_spread"), n + "Mod Stereo Spread",
+                                           juce::NormalisableRange<float> (0.0f, 180.0f, 1.0f), 90.0f,
+                                           Attr().withStringFromValueFunction ([] (float x, int) { return juce::String (juce::roundToInt (x)) + juce::String::fromUTF8 ("\xc2\xb0"); })));
+        layout.add (std::make_unique<APC> (id ("mod_shape"), n + "Mod Shape",
+                                           juce::StringArray { "Sine", "Triangle", "Random" }, 0));
+
+        // Filters
+        layout.add (std::make_unique<APF> (id ("hpf"), n + "High-Pass",
+                                           skewed (hpfOffHz, 2000.0f, 200.0f), 100.0f,
+                                           Attr().withStringFromValueFunction ([] (float x, int k) { return x <= hpfOffHz + 0.5f ? juce::String ("Off") : formatHz (x, k); })));
+        layout.add (std::make_unique<APF> (id ("lpf"), n + "Low-Pass",
+                                           skewed (1000.0f, lpfOffHz, 5000.0f), 8000.0f,
+                                           Attr().withStringFromValueFunction ([] (float x, int k) { return x >= lpfOffHz - 1.0f ? juce::String ("Off") : formatHz (x, k); })));
+        layout.add (std::make_unique<APF> (id ("filter_q"), n + "Filter Resonance",
+                                           juce::NormalisableRange<float> (0.5f, 4.0f, 0.01f, 0.5f), 0.707f,
+                                           Attr().withStringFromValueFunction ([] (float x, int) { return "Q " + juce::String (x, 2); })));
+        layout.add (std::make_unique<APC> (id ("filter_pos"), n + "Filter Position",
+                                           juce::StringArray { "Feedback", "Output" }, 0));
     }
-
-    // ---------------- Modulation ----------------
-    layout.add (std::make_unique<APB> (juce::ParameterID { modOn, v }, "Mod On", false));
-    layout.add (std::make_unique<APF> (juce::ParameterID { modRate, v }, "Mod Rate",
-                                       skewed (0.05f, 10.0f, 1.0f, 0.01f), 0.6f,
-                                       Attr().withStringFromValueFunction ([] (float x, int) { return juce::String (x, 2) + " Hz"; })));
-    layout.add (std::make_unique<APF> (juce::ParameterID { modDepth, v }, "Mod Depth",
-                                       skewed (0.0f, maxModDepthMs, 2.0f, 0.01f), 1.5f,
-                                       Attr().withStringFromValueFunction ([] (float x, int) { return juce::String (x, 2) + " ms"; })));
-    layout.add (std::make_unique<APF> (juce::ParameterID { modSpread, v }, "Mod Stereo Spread",
-                                       juce::NormalisableRange<float> (0.0f, 180.0f, 1.0f), 90.0f,
-                                       Attr().withStringFromValueFunction ([] (float x, int) { return juce::String (juce::roundToInt (x)) + juce::String::fromUTF8 ("\xc2\xb0"); })));
-    layout.add (std::make_unique<APC> (juce::ParameterID { modShape, v }, "Mod Shape",
-                                       juce::StringArray { "Sine", "Triangle", "Random" }, 0));
-
-    // ---------------- Filters ----------------
-    layout.add (std::make_unique<APF> (juce::ParameterID { hpf, v }, "High-Pass",
-                                       skewed (hpfOffHz, 2000.0f, 200.0f), 100.0f,
-                                       Attr().withStringFromValueFunction ([] (float x, int n) { return x <= hpfOffHz + 0.5f ? juce::String ("Off") : formatHz (x, n); })));
-    layout.add (std::make_unique<APF> (juce::ParameterID { lpf, v }, "Low-Pass",
-                                       skewed (1000.0f, lpfOffHz, 5000.0f), 8000.0f,
-                                       Attr().withStringFromValueFunction ([] (float x, int n) { return x >= lpfOffHz - 1.0f ? juce::String ("Off") : formatHz (x, n); })));
-    layout.add (std::make_unique<APF> (juce::ParameterID { filterQ, v }, "Filter Resonance",
-                                       juce::NormalisableRange<float> (0.5f, 4.0f, 0.01f, 0.5f), 0.707f,
-                                       Attr().withStringFromValueFunction ([] (float x, int) { return "Q " + juce::String (x, 2); })));
-    layout.add (std::make_unique<APC> (juce::ParameterID { filterPos, v }, "Filter Position",
-                                       juce::StringArray { "Feedback", "Output" }, 0));
 
     // ---------------- Dynamic delay (ducker) ----------------
     layout.add (std::make_unique<APB> (juce::ParameterID { duckOn, v }, "Duck On", false));

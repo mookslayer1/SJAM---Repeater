@@ -11,30 +11,17 @@ namespace Params
     inline const juce::String mix      { "mix" };
     inline const juce::String output   { "output" };
 
-    // Pre-overdrive
-    inline const juce::String driveOn   { "drive_on" };
-    inline const juce::String drive     { "drive" };
-    inline const juce::String driveTone { "drive_tone" };
-    inline const juce::String driveOut  { "drive_out" };
-    inline const juce::String driveType { "drive_type" };
-
-    // Delay lines: "d1_time", "d2_feedback", ...
+    /** Per-delay parameter ID, e.g. delay (0, "time") -> "d1_time". */
     inline juce::String delay (int index, const char* name) { return "d" + juce::String (index + 1) + "_" + name; }
 
-    // Modulation (delay-time modulation: chorus / wow / flutter)
-    inline const juce::String modOn     { "mod_on" };
-    inline const juce::String modRate   { "mod_rate" };
-    inline const juce::String modDepth  { "mod_depth" };
-    inline const juce::String modSpread { "mod_spread" };
-    inline const juce::String modShape  { "mod_shape" };
+    // Per-delay parameter names (use with delay()):
+    //   mode (Off / On / Link), time, sync, division, feedback, level, pan, pingpong
+    //   drive_on, drive, drive_tone, drive_out, drive_pos (Pre / Post)
+    //   mod_on, mod_rate, mod_depth, mod_spread, mod_shape
+    //   hpf, lpf, filter_q, filter_pos (Feedback / Output)
+    enum Mode { modeOff = 0, modeOn = 1, modeLink = 2 };
 
-    // Filters (static HPF / LPF)
-    inline const juce::String hpf       { "hpf" };
-    inline const juce::String lpf       { "lpf" };
-    inline const juce::String filterQ   { "filter_q" };
-    inline const juce::String filterPos { "filter_pos" };   // In feedback loop / On wet output
-
-    // Dynamic delay (ducker)
+    // Dynamic delay (ducker) - global
     inline const juce::String duckOn      { "duck_on" };
     inline const juce::String duckThresh  { "duck_threshold" };
     inline const juce::String duckRatio   { "duck_ratio" };
