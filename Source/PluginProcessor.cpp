@@ -22,6 +22,7 @@ RepeaterAudioProcessor::RepeaterAudioProcessor()
         t.division = d ("division");    t.feedback = d ("feedback");   t.level = d ("level");
         t.pan = d ("pan");              t.pingPong = d ("pingpong");
         t.order = d ("order");
+        t.driveLoop = d ("drive_loop"); t.modLoop = d ("mod_loop"); t.filterLoop = d ("filter_loop");
         t.driveOn = d ("drive_on");     t.drive = d ("drive");         t.driveTone = d ("drive_tone");
         t.driveOut = d ("drive_out");
         t.modOn = d ("mod_on");         t.modRate = d ("mod_rate");    t.modDepth = d ("mod_depth");
@@ -142,6 +143,8 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
             ms = 60000.0f / juce::jmax (bpm, 20.0f) * Params::divisions[div].beats;
         }
         ms = juce::jlimit (1.0f, Params::maxDelayMs, ms);
+        if (p.modLoop->load() > 0.5f)
+            ms = juce::jmax (1.0f, ms - 1.0f); // the looped vibrato adds its 1 ms base to every pass
         t.line.setDelaySamples (ms * 0.001f * (float) sr);
         if (t.enable.current < 1.0e-4f) t.line.snapDelay();
 
@@ -154,15 +157,26 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
         t.gainL.setTarget (level * (pan > 0.0f ? 1.0f - pan : 1.0f));
         t.gainR.setTarget (level * (pan < 0.0f ? 1.0f + pan : 1.0f));
 
-        // Chain order. Mod right next to the Delay wobbles its time; elsewhere it's a vibrato.
+        // Chain order and loop slot. Looped modules leave the main chain and run inside the
+        // feedback path. Mod right next to the Delay (in the main chain) wobbles its time;
+        // anywhere else, including in the loop, it is a vibrato.
         t.order = Params::orderFromIndex ((int) p.order->load());
-        int modPos = 0, delayPos = 0;
-        for (int k = 0; k < Params::numModules; ++k)
+        t.driveLoop  = p.driveLoop->load() > 0.5f;
+        t.modLoop    = p.modLoop->load() > 0.5f;
+        t.filterLoop = p.filterLoop->load() > 0.5f;
         {
-            if (t.order[(size_t) k] == Params::moduleMod)   modPos = k;
-            if (t.order[(size_t) k] == Params::moduleDelay) delayPos = k;
+            int pos = 0, modPos = -10, delayPos = -10;
+            for (const int m : t.order)
+            {
+                if ((m == Params::moduleDrive && t.driveLoop) || (m == Params::moduleMod && t.modLoop)
+                    || (m == Params::moduleFilter && t.filterLoop))
+                    continue;
+                if (m == Params::moduleMod)   modPos = pos;
+                if (m == Params::moduleDelay) delayPos = pos;
+                ++pos;
+            }
+            t.modOnTime = ! t.modLoop && std::abs (modPos - delayPos) == 1;
         }
-        t.modOnTime = std::abs (modPos - delayPos) == 1;
 
         // Drive
         t.drive.setOn (t.enabled && (link || p.driveOn->load() > 0.5f));
@@ -236,45 +250,61 @@ void RepeaterAudioProcessor::processChunk (int start, int num, float& maxReducti
             }
         }
 
-        // Run the chain in the user's order
+        auto runFilter = [&t] (float* l, float* r, int n)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                l[i] = t.chainFilter.process (l[i], 0);
+                r[i] = t.chainFilter.process (r[i], 1);
+            }
+        };
+        auto runVibrato = [&t] (float* l, float* r, int n)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                float yL, yR;
+                t.vibrato.process (l[i], r[i], t.modL[i], t.modR[i], yL, yR);
+                l[i] = yL;
+                r[i] = yR;
+            }
+        };
+
+        // Run the main chain in the user's order (looped modules run inside the Delay instead)
         for (const int module : t.order)
         {
             switch (module)
             {
                 case Params::moduleDrive:
-                    t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
+                    if (! t.driveLoop)
+                        t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
                     break;
 
                 case Params::moduleFilter:
-                    for (int i = 0; i < num; ++i)
-                    {
-                        t.bufL[i] = t.chainFilter.process (t.bufL[i], 0);
-                        t.bufR[i] = t.chainFilter.process (t.bufR[i], 1);
-                    }
+                    if (! t.filterLoop)
+                        runFilter (t.bufL, t.bufR, num);
                     break;
 
                 case Params::moduleMod:
-                    if (! t.modOnTime)
-                        for (int i = 0; i < num; ++i)
-                        {
-                            float yL, yR;
-                            t.vibrato.process (t.bufL[i], t.bufR[i], t.modL[i], t.modR[i], yL, yR);
-                            t.bufL[i] = yL;
-                            t.bufR[i] = yR;
-                        }
+                    if (! t.modLoop && ! t.modOnTime)
+                        runVibrato (t.bufL, t.bufR, num);
                     break;
 
                 case Params::moduleDelay:
                 default:
-                    for (int i = 0; i < num; ++i)
-                    {
-                        const bool timeMod = t.modOnTime && modActive;
-                        float yL, yR;
-                        t.line.process (t.bufL[i], t.bufR[i], timeMod ? t.modL[i] : 0.0f, timeMod ? t.modR[i] : 0.0f, yL, yR);
-                        t.bufL[i] = yL;
-                        t.bufR[i] = yR;
-                    }
+                {
+                    static const float zeros[chunkSize] {};
+                    const bool timeMod = t.modOnTime && modActive;
+                    t.line.processBlock (t.bufL, t.bufR, num,
+                                         timeMod ? t.modL : zeros, timeMod ? t.modR : zeros,
+                                         [&] (float* l, float* r, int n)
+                                         {
+                                             // Loop slot, fixed order: Drive > Filter > Mod
+                                             if (t.driveLoop)  t.drive.process (l, r, n, t.driveAmount, t.driveTone, t.driveOut);
+                                             if (t.filterLoop) runFilter (l, r, n);
+                                             if (t.modLoop)    runVibrato (l, r, n);
+                                         });
                     break;
+                }
             }
         }
 

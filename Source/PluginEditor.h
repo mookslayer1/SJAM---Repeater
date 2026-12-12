@@ -114,6 +114,8 @@ namespace ui
         /** Adds up/down buttons to the header; onMove receives -1 (up) or +1 (down). */
         void enableMoveButtons (std::function<void (int)> onMove);
         void setMovable (bool canMoveUp, bool canMoveDown);
+        /** A LOOP button in the header (puts this module inside the delay's feedback loop). */
+        void setLoopToggle (juce::Component& c, int width) { addAndMakeVisible (c); loopToggle = &c; loopWidth = width; }
         /** Small engraved note in the header, e.g. what the Mod is doing in this position. */
         void setSubtitle (const juce::String& text);
         void setContentAlpha (float a);
@@ -125,7 +127,8 @@ namespace ui
         juce::Component* left = nullptr;
         juce::Component* right = nullptr;
         juce::Component* footer = nullptr;
-        int leftWidth = 0, rightWidth = 0, footerHeight = 0;
+        juce::Component* loopToggle = nullptr;
+        int leftWidth = 0, rightWidth = 0, footerHeight = 0, loopWidth = 0;
         std::vector<juce::Component*> items;
         std::unique_ptr<MoveButton> upButton, downButton;
         juce::Rectangle<int> subtitleArea;
@@ -182,11 +185,15 @@ namespace ui
     public:
         DelayModule (APVTS&, int index);
         void refresh (APVTS&);
+        void paintOverChildren (juce::Graphics&) override;
     protected:
         void layoutContent (juce::Rectangle<int>) override;
     private:
         void moveModule (int module, int direction);
         Well& wellFor (int module);
+        bool isLooped (int module) const;
+        /** Main-chain modules in order (looped ones removed). */
+        std::vector<int> chainModules() const;
 
         APVTS& state;
         int index;
@@ -204,6 +211,8 @@ namespace ui
         Toggle *sync = nullptr, *pingPong = nullptr;
         Well delayWell, driveWell, modWell, filterWell;
         Toggle *driveOn = nullptr, *modOn = nullptr;
+        bool loopFlags[Params::numModules] {};       // indexed by module
+        juce::Rectangle<int> loopFrom, loopTo;        // for the feedback bracket
     };
 }
 

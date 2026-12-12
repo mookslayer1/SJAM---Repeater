@@ -19,6 +19,7 @@ namespace Params
     // Per-delay parameter names (use with delay()):
     //   mode (Off / On / Link), time, sync, division, feedback, level, pan, pingpong
     //   order (signal chain order of the four modules, one of 24 permutations)
+    //   drive_loop, mod_loop, filter_loop (module runs inside the delay's feedback loop instead)
     //   drive_on, drive, drive_tone, drive_out
     //   mod_on, mod_rate, mod_depth, mod_spread, mod_shape
     //   hpf, lpf

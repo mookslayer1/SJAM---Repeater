@@ -547,6 +547,11 @@ void Well::resized()
         upButton->setBounds (header.removeFromRight (20).reduced (0, 1));
         header.removeFromRight (6);
     }
+    if (loopToggle != nullptr)
+    {
+        loopToggle->setBounds (header.removeFromRight (loopWidth));
+        header.removeFromRight (4);
+    }
     if (right != nullptr)
     {
         right->setBounds (header.removeFromRight (rightWidth));
@@ -714,8 +719,8 @@ DelayModule::DelayModule (APVTS& s, int i)
 
     // Modulation
     modOn = &make<Toggle> (s, id ("mod_on"), "MOD", C::mod);
-    modWell.setHeaderLeft (*modOn, 70);
-    modWell.setHeaderRight (make<Choice> (s, id ("mod_shape"), "", C::mod), 84);
+    modWell.setHeaderLeft (*modOn, 64);
+    modWell.setHeaderRight (make<Choice> (s, id ("mod_shape"), "", C::mod), 76);
     modWell.addItem (make<Knob> (s, id ("mod_rate"), "Rate", C::mod));
     modWell.addItem (make<Knob> (s, id ("mod_depth"), "Depth", C::mod));
     modWell.addItem (make<Knob> (s, id ("mod_spread"), "Stereo", C::mod));
@@ -723,6 +728,10 @@ DelayModule::DelayModule (APVTS& s, int i)
     // Filter (fixed Butterworth slopes, no resonance)
     filterWell.addItem (make<Knob> (s, id ("hpf"), "High-Pass", C::filter));
     filterWell.addItem (make<Knob> (s, id ("lpf"), "Low-Pass", C::filter));
+
+    driveWell.setLoopToggle (make<Toggle> (s, id ("drive_loop"), "LOOP", C::delay), 58);
+    modWell.setLoopToggle (make<Toggle> (s, id ("mod_loop"), "LOOP", C::delay), 58);
+    filterWell.setLoopToggle (make<Toggle> (s, id ("filter_loop"), "LOOP", C::delay), 58);
 
     for (int m = 0; m < Params::numModules; ++m)
     {
@@ -742,14 +751,33 @@ Well& DelayModule::wellFor (int module)
     }
 }
 
+bool DelayModule::isLooped (int module) const
+{
+    return module != Params::moduleDelay && loopFlags[module];
+}
+
+std::vector<int> DelayModule::chainModules() const
+{
+    std::vector<int> c;
+    for (const int m : order)
+        if (! isLooped (m)) c.push_back (m);
+    return c;
+}
+
 void DelayModule::moveModule (int module, int direction)
 {
-    auto o = order;
-    const auto it = std::find (o.begin(), o.end(), module);
-    const int pos = (int) std::distance (o.begin(), it);
+    // Swap with the neighbouring main-chain module (looped modules aren't in the chain).
+    const auto chain = chainModules();
+    const auto it = std::find (chain.begin(), chain.end(), module);
+    if (it == chain.end()) return;
+    const int pos = (int) std::distance (chain.begin(), it);
     const int target = pos + direction;
-    if (target < 0 || target >= Params::numModules) return;
-    std::swap (o[(size_t) pos], o[(size_t) target]);
+    if (target < 0 || target >= (int) chain.size()) return;
+
+    auto o = order;
+    auto a = std::find (o.begin(), o.end(), module);
+    auto b = std::find (o.begin(), o.end(), chain[(size_t) target]);
+    std::iter_swap (a, b);
 
     if (auto* p = state.getParameter (Params::delay (index, "order")))
     {
@@ -762,40 +790,97 @@ void DelayModule::moveModule (int module, int direction)
 
 void DelayModule::layoutContent (juce::Rectangle<int> r)
 {
-    // Modules stack top to bottom in signal order. The Delay well is taller (it has a footer row).
-    const int gap = 7;
+    // Main chain top to bottom in signal order. Looped modules sit right under the Delay,
+    // indented, with a feedback bracket drawn alongside (fixed loop order: Drive, Filter, Mod).
+    std::vector<std::pair<int, bool>> stack; // module, looped
+    for (const int m : chainModules())
+    {
+        stack.push_back ({ m, false });
+        if (m == Params::moduleDelay)
+            for (const int lm : { Params::moduleDrive, Params::moduleFilter, Params::moduleMod })
+                if (isLooped (lm)) stack.push_back ({ lm, true });
+    }
+
+    const int gap = 7, indent = 16;
     const float delayShare = 1.45f;
     const float unit = (float) (r.getHeight() - gap * (Params::numModules - 1)) / (3.0f + delayShare);
 
-    for (int k = 0; k < Params::numModules; ++k)
+    loopFrom = loopTo = {};
+    for (size_t k = 0; k < stack.size(); ++k)
     {
-        const int m = order[(size_t) k];
-        const int h = (k == Params::numModules - 1) ? r.getHeight()
-                                                    : juce::roundToInt (unit * (m == Params::moduleDelay ? delayShare : 1.0f));
-        wellFor (m).setBounds (r.removeFromTop (h));
+        const auto [m, looped] = stack[k];
+        const int h = (k == stack.size() - 1) ? r.getHeight()
+                                              : juce::roundToInt (unit * (m == Params::moduleDelay ? delayShare : 1.0f));
+        auto area = r.removeFromTop (h);
         r.removeFromTop (gap);
+        if (looped)
+        {
+            area.removeFromLeft (indent);
+            loopTo = area;
+        }
+        if (m == Params::moduleDelay) loopFrom = area;
+        wellFor (m).setBounds (area);
     }
+    repaint();
+}
+
+void DelayModule::paintOverChildren (juce::Graphics& g)
+{
+    if (loopTo.isEmpty() || loopFrom.isEmpty()) return;
+
+    // Feedback bracket: from the looped modules back up into the bottom of the Delay.
+    const float x = (float) loopTo.getX() - 8.0f;
+    const float top = (float) loopFrom.getBottom() + 1.0f;
+    const float bottom = (float) loopTo.getCentreY();
+    const auto colour = C::delay.withAlpha (0.85f);
+
+    juce::Path p;
+    p.startNewSubPath ((float) loopTo.getX(), bottom);
+    p.lineTo (x, bottom);
+    p.lineTo (x, top + 6.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.strokePath (p, juce::PathStrokeType (3.0f), juce::AffineTransform::translation (0.0f, 1.0f));
+    g.setColour (colour);
+    g.strokePath (p, juce::PathStrokeType (1.6f));
+
+    juce::Path arrow; // pointing up, into the Delay
+    arrow.addTriangle (x - 4.0f, top + 7.0f, x + 4.0f, top + 7.0f, x, top);
+    g.fillPath (arrow);
+
+    // ticks into each looped module
+    for (auto* w : { &driveWell, &filterWell, &modWell })
+        if (w->isVisible() && w->getX() == loopTo.getX())
+            g.drawLine (x, (float) w->getBounds().getCentreY(), (float) w->getX(), (float) w->getBounds().getCentreY(), 1.6f);
 }
 
 void DelayModule::refresh (APVTS& s)
 {
     auto value = [&] (const char* name) { return s.getRawParameterValue (Params::delay (index, name))->load(); };
 
+    bool changed = false;
     const auto newOrder = Params::orderFromIndex (juce::roundToInt (value ("order")));
-    if (newOrder != order)
-    {
-        order = newOrder;
-        resized();
-    }
+    if (newOrder != order) { order = newOrder; changed = true; }
 
-    int modPos = 0, delayPos = 0;
-    for (int k = 0; k < Params::numModules; ++k)
+    const bool newLoops[Params::numModules] = { value ("drive_loop") > 0.5f, value ("mod_loop") > 0.5f,
+                                                value ("filter_loop") > 0.5f, false };
+    for (int m = 0; m < Params::numModules; ++m)
+        if (newLoops[m] != loopFlags[m]) { loopFlags[m] = newLoops[m]; changed = true; }
+
+    if (changed) resized();
+
+    const auto chain = chainModules();
+    int modPos = -10, delayPos = -10;
+    for (int k = 0; k < (int) chain.size(); ++k)
     {
-        wellFor (order[(size_t) k]).setMovable (k > 0, k < Params::numModules - 1);
-        if (order[(size_t) k] == Params::moduleMod)   modPos = k;
-        if (order[(size_t) k] == Params::moduleDelay) delayPos = k;
+        wellFor (chain[(size_t) k]).setMovable (k > 0, k < (int) chain.size() - 1);
+        if (chain[(size_t) k] == Params::moduleMod)   modPos = k;
+        if (chain[(size_t) k] == Params::moduleDelay) delayPos = k;
     }
-    modWell.setSubtitle (std::abs (modPos - delayPos) == 1 ? "DELAY TIME" : "VIBRATO");
+    for (int m = 0; m < Params::numModules; ++m)
+        if (isLooped (m)) wellFor (m).setMovable (false, false);
+
+    modWell.setSubtitle (isLooped (Params::moduleMod) ? "LOOP VIBRATO"
+                         : (std::abs (modPos - delayPos) == 1 ? "DELAY TIME" : "VIBRATO"));
 
     const int mode = juce::roundToInt (value ("mode"));
     const bool on = mode != Params::modeOff;

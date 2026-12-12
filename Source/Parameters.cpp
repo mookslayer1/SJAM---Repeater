@@ -105,6 +105,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                            juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                            Attr().withStringFromValueFunction (formatDb)));
 
+        // Feedback-loop slot: a module switched to LOOP runs inside this delay's feedback path,
+        // so every repeat goes through it again.
+        layout.add (std::make_unique<APB> (id ("drive_loop"), n + "Drive In Loop", false));
+        layout.add (std::make_unique<APB> (id ("mod_loop"), n + "Mod In Loop", false));
+        layout.add (std::make_unique<APB> (id ("filter_loop"), n + "Filter In Loop", false));
+
         // Modulation
         layout.add (std::make_unique<APB> (id ("mod_on"), n + "Mod On", false));
         layout.add (std::make_unique<APF> (id ("mod_rate"), n + "Mod Rate",

@@ -52,7 +52,7 @@ private:
     {
         std::atomic<float> *mode = nullptr, *time = nullptr, *sync = nullptr, *division = nullptr,
                            *feedback = nullptr, *level = nullptr, *pan = nullptr, *pingPong = nullptr,
-                           *order = nullptr,
+                           *order = nullptr, *driveLoop = nullptr, *modLoop = nullptr, *filterLoop = nullptr,
                            *driveOn = nullptr, *drive = nullptr, *driveTone = nullptr, *driveOut = nullptr,
                            *modOn = nullptr, *modRate = nullptr, *modDepth = nullptr, *modSpread = nullptr, *modShape = nullptr,
                            *hpf = nullptr, *lpf = nullptr;
@@ -71,6 +71,7 @@ private:
         bool enabled = false;
         Params::Order order { Params::moduleDrive, Params::moduleMod, Params::moduleDelay, Params::moduleFilter };
         bool modOnTime = true;         // Mod directly next to the Delay -> modulates the delay time
+        bool driveLoop = false, modLoop = false, filterLoop = false; // inside the feedback loop
         float driveAmount = 0.3f, driveTone = 6000.0f, driveOut = 0.0f;
         float modRate = 0.5f;
         double modSpread = 0.25;

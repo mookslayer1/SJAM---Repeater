@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(GrimRepeater VERSION 3.0.0 LANGUAGES C CXX)
+project(GrimRepeater VERSION 3.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,7 +43,7 @@ juce_add_plugin(GrimRepeater
     BUNDLE_ID                   "com.sjamaudio.grimrepeater"
     PLUGIN_MANUFACTURER_CODE    Sjam
     PLUGIN_CODE                 Grim
-    PRODUCT_NAME                "Grim Repeater v3.0"
+    PRODUCT_NAME                "Grim Repeater v3.1"
     DESCRIPTION                 "Triple delay with per-delay drive, modulation and filters, plus ducking"
     FORMATS                     ${SJAM_FORMATS}
     IS_SYNTH                    FALSE

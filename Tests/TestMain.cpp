@@ -278,6 +278,60 @@ int main (int argc, char** argv)
         check (std::abs (apart - 101.0) < 0.1, "Mod as vibrato: its 1 ms stage in the chain (" + juce::String (apart, 2) + " ms)");
     }
 
+    std::cout << "Loop slot: modules inside the feedback loop" << std::endl;
+    {
+        // Filter in the loop: each repeat passes through it again, so repeats get darker each time.
+        auto echoRatio = [&] (bool inLoop)
+        {
+            auto p = makePlugin();
+            cleanWet (*p);
+            setOrder (*p, 0, { M::moduleDrive, M::moduleMod, M::moduleDelay, M::moduleFilter });
+            setD (*p, 0, "lpf", 2000.0f);
+            setD (*p, 0, "filter_loop", inLoop ? 1.0f : 0.0f);
+            setD (*p, 0, "time", 100.0f);
+            setD (*p, 0, "feedback", 60.0f);
+            p->prepareToPlay (sr, block);
+            auto out = run (*p, 0.45, impulse);
+            return peakIn (out, 0.29, 0.32) / peakIn (out, 0.09, 0.12); // 3rd echo vs 1st
+        };
+        const float chain = echoRatio (false), loop = echoRatio (true);
+        check (std::abs (chain - 0.36f) < 0.04f, "filter after the delay: 3rd/1st echo = feedback^2 (" + juce::String (chain, 3) + ")");
+        check (loop < chain * 0.75f, "filter in the loop: repeats get darker each pass (" + juce::String (loop, 3) + ")");
+
+        // Mod in the loop: the vibrato's 1 ms is taken off the delay time, so the echo stays on time.
+        {
+            auto p = makePlugin();
+            cleanWet (*p);
+            setD (*p, 0, "mod_loop", 1.0f);
+            setD (*p, 0, "time", 100.0f);
+            setD (*p, 0, "feedback", 0.0f);
+            p->prepareToPlay (sr, block);
+            auto out = run (*p, 0.2, impulse);
+            int best = 0; float m = 0.0f;
+            for (int i = 0; i < out.getNumSamples(); ++i)
+                if (std::abs (out.getSample (0, i)) > m) { m = std::abs (out.getSample (0, i)); best = i; }
+            const double ms = 1000.0 * best / sr;
+            check (std::abs (ms - 100.0) < 0.1, "Mod in the loop: echo still at " + juce::String (ms, 2) + " ms");
+        }
+
+        // Drive in the loop with high feedback stays bounded.
+        {
+            auto p = makePlugin();
+            cleanWet (*p);
+            setD (*p, 0, "drive_on", 1.0f);
+            setD (*p, 0, "drive", 100.0f);
+            setD (*p, 0, "drive_loop", 1.0f);
+            setD (*p, 0, "filter_loop", 1.0f);
+            setD (*p, 0, "mod_loop", 1.0f);
+            setD (*p, 0, "mod_on", 1.0f);
+            setD (*p, 0, "time", 1.0f);      // shortest delay: loop runs block-wise even here
+            setD (*p, 0, "feedback", 110.0f);
+            p->prepareToPlay (sr, block);
+            auto out = run (*p, 2.0, [] (int64_t n, int) { return n < 4800 ? 0.5f * (float) std::sin (n * 0.05) : 0.0f; });
+            check (allFinite (out) && peakIn (out, 0.0, 2.0) < 4.0f, "all three in the loop, 1 ms, 110 % feedback: bounded (" + juce::String (peakIn (out, 0.0, 2.0), 2) + ")");
+        }
+    }
+
     std::cout << "Ducking: repeats are pushed down while input plays, recover in the gap" << std::endl;
     {
         auto burst = [] (int64_t n, int) { return n < (int64_t) (1.0 * sr) ? 0.5f * (float) std::sin (n * 0.05) : 0.0f; };
@@ -318,6 +372,9 @@ int main (int argc, char** argv)
             setD (*p, i, "mod_rate", 8.0f);
             setD (*p, i, "mod_shape", 2.0f);
             setD (*p, i, "hpf", 400.0f);
+            setD (*p, i, "drive_loop", (float) (i == 0));
+            setD (*p, i, "filter_loop", (float) (i != 1));
+            setD (*p, i, "mod_loop", (float) (i == 2));
         }
         set (*p, Params::duckOn, 1.0f);
         juce::Random rng (1);
@@ -359,6 +416,8 @@ int main (int argc, char** argv)
         setD (*p, 1, "mode", (float) Params::modeLink);
         setD (*p, 1, "sync", 1.0f);
         setOrder (*p, 1, { M::moduleFilter, M::moduleDelay, M::moduleDrive, M::moduleMod });
+        setD (*p, 0, "filter_loop", 1.0f);
+        setD (*p, 1, "drive_loop", 1.0f);
         setD (*p, 0, "mod_on", 1.0f);
         set (*p, Params::duckOn, 1.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());

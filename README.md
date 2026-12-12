@@ -1,4 +1,4 @@
-# Grim Repeater v3.0
+# Grim Repeater v3.1
 
 SJAM Audio's triple delay plugin, built with JUCE 8. It comes as a VST3, plus an AU on macOS.
 
@@ -14,6 +14,12 @@ Input ─┬──────────────────────�
 
 Inside each delay, four modules run in an order you choose (default shown):
   in ─► Drive ─► Mod ─► Delay ─► Filter ─► level / pan
+
+Any of Drive, Mod and Filter can be switched to LOOP: it leaves the chain and runs
+inside the Delay's feedback path instead (loop order: Drive ─► Filter ─► Mod):
+  in ─► ... ─► Delay ─┬─► out
+               ▲      │
+               └─ [Drive ─► Filter ─► Mod] ◄─┘ (× feedback)
 ```
 
 ## Delay modules
@@ -27,6 +33,7 @@ Each delay is a self-contained unit with its own Drive, Mod and Filter.
 | Feedback | 0 to 110 %. Above 100 % the repeats bloom through a soft limiter instead of running away. |
 | Level, Pan, Ping-Pong | Output level, stereo position, and repeats that bounce left and right. |
 | **Chain order** | Each module (Delay, Drive, Mod, Filter) has up/down arrows. They move it earlier or later in that delay's chain, and the modules stack in signal order. All 24 orders are available, and the order is saved with presets and automatable. |
+| **LOOP** | On Drive, Mod and Filter. Puts the module inside that delay's feedback loop, so every repeat goes through it again. A looped Filter makes each repeat darker or thinner than the last. A looped Drive gets dirtier with every pass. A looped Mod smears the pitch further on each repeat. Looped modules sit indented under the Delay with a feedback arrow, and the Mod's 1 ms vibrato offset is taken off the delay time so the echoes stay on time. |
 | **Drive** | Low headroom, so at low settings peaks round off smoothly; fully up, it's a squishy, sagging fuzz. Before the Delay it drives the input; after it, it drives every repeat. Controls: Drive, Tone, Output. |
 | **Mod** | Rate, Depth (0 to 10 ms), Stereo spread and Shape (Sine / Triangle / Random). Directly next to the Delay it wobbles the delay time, from chorus to tape wow. Anywhere else it's a vibrato at that point in the chain. The well shows which: DELAY TIME or VIBRATO. |
 | **Filter** | High-pass and Low-pass with fixed, gentle 12 dB/oct Butterworth slopes. |
@@ -48,7 +55,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) builds a universal macOS **Grim-Repeater-v3.0.dmg** containing `Install Grim Repeater v3.0.pkg`. Download it from each run's Artifacts.
+GitHub Actions (`.github/workflows/build.yml`) builds a universal macOS **Grim-Repeater-v3.1.dmg** containing `Install Grim Repeater v3.1.pkg`. Download it from each run's Artifacts.
 
 ### Tests
 

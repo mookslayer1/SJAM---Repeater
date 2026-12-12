@@ -92,6 +92,57 @@ public:
         writePos = (writePos + 1) & mask;
     }
 
+    static constexpr int maxBlock = 64;
+
+    /**
+        Block version with a feedback-loop insert. Reads n samples, hands them to loop (yL, yR, n)
+        to be processed in place (drive, filter, vibrato...), then outputs them and feeds them back.
+        Because the delay is always longer than the block, every sample read was written in an
+        earlier block, so whole-block processors can sit inside the loop.
+    */
+    template <typename LoopFn>
+    void processBlock (float* L, float* R, int n, const float* modL, const float* modR, LoopFn&& loop) noexcept
+    {
+        jassert (n <= maxBlock);
+        float yL[maxBlock], yR[maxBlock];
+        const float minDelay = (float) n + 3.0f;
+
+        for (int i = 0; i < n; ++i)
+        {
+            currentDelay += (targetDelay - currentDelay) * timeCoef;
+            yL[i] = read (0, std::max (currentDelay + modL[i], minDelay), writePos + i);
+            yR[i] = read (1, std::max (currentDelay + modR[i], minDelay), writePos + i);
+            if (filterInLoop)
+            {
+                yL[i] = filter.process (yL[i], 0);
+                yR[i] = filter.process (yR[i], 1);
+            }
+        }
+
+        loop (yL, yR, n);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float fb = feedback.next();
+            const float fL = saturate (dc.process (yL[i], 0) * fb);
+            const float fR = saturate (dc.process (yR[i], 1) * fb);
+            const int w = (writePos + i) & mask;
+            if (pingPong)
+            {
+                buffer[0][(size_t) w] = 0.5f * (L[i] + R[i]) + fR;
+                buffer[1][(size_t) w] = fL;
+            }
+            else
+            {
+                buffer[0][(size_t) w] = L[i] + fL;
+                buffer[1][(size_t) w] = R[i] + fR;
+            }
+            L[i] = yL[i];
+            R[i] = yR[i];
+        }
+        writePos = (writePos + n) & mask;
+    }
+
 private:
     static inline float saturate (float x) noexcept
     {
@@ -103,9 +154,11 @@ private:
         return std::copysign (knee + span * std::tanh ((a - knee) / span), x);
     }
 
-    inline float read (int ch, float delay) const noexcept
+    inline float read (int ch, float delay) const noexcept { return read (ch, delay, writePos); }
+
+    inline float read (int ch, float delay, int fromPos) const noexcept
     {
-        const float pos = (float) writePos - delay;
+        const float pos = (float) fromPos - delay;
         const float fl  = std::floor (pos);
         const int   i   = (int) fl;
         const float f   = pos - fl;
