@@ -718,8 +718,9 @@ private:
 
 // =====================================================================================
 RepeaterAudioProcessorEditor::RepeaterAudioProcessorEditor (RepeaterAudioProcessor& p)
-    : AudioProcessorEditor (&p), repeater (p)
+    : AudioProcessorEditor (&p), repeater (p), presets (p, "Grim Repeater")
 {
+    addAndMakeVisible (presets);
     setLookAndFeel (&lnf);
     auto& s = repeater.apvts;
 
@@ -827,7 +828,7 @@ void RepeaterAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setFont (font (10.5f, true));
     drawEngraved (g, juce::String::fromUTF8 ("TRIPLE DELAY  \xc2\xb7  DRIVE  \xc2\xb7  MODULATION  \xc2\xb7  DUCKING  \xc2\xb7  ") + sjamVersionText(),
-                  header, juce::Justification::centredRight, C::dim.withAlpha (0.8f));
+                  header.withTrimmedRight (290.0f), juce::Justification::centredRight, C::dim.withAlpha (0.8f));
 
     // Drop shadows beneath every plate
     for (juce::Component* c : { (juce::Component*) delays[0].get(), (juce::Component*) delays[1].get(), (juce::Component*) delays[2].get(),
@@ -837,6 +838,9 @@ void RepeaterAudioProcessorEditor::paint (juce::Graphics& g)
 
 void RepeaterAudioProcessorEditor::resized()
 {
+    // presets: top right of the header
+    presets.setBounds (getWidth() - 26 - 270, 21, 270, 28);
+
     auto r = getLocalBounds().reduced (16);
     r.removeFromTop (56);
     const int gap = 14;

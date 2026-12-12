@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
+#include "SjamPresetBar.h"
 
 namespace ui
 {
@@ -183,6 +184,7 @@ private:
     void timerCallback() override;
 
     RepeaterAudioProcessor& repeater;
+    sjam::PresetBar presets;
     ui::LookAndFeel lnf;
     juce::Image brushed;
 
