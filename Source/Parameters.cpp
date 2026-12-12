@@ -72,6 +72,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         // Core
         layout.add (std::make_unique<APC> (id ("mode"), n + "Mode",
                                            juce::StringArray { "Off", "On", "Link" }, i == 0 ? modeOn : modeOff));
+        juce::StringArray orderNames;
+        for (const auto& o : allOrders())
+            orderNames.add (juce::String (moduleName (o[0])) + " > " + moduleName (o[1]) + " > "
+                            + moduleName (o[2]) + " > " + moduleName (o[3]));
+        layout.add (std::make_unique<APC> (id ("order"), n + "Chain Order", orderNames, defaultOrderIndex()));
         layout.add (std::make_unique<APF> (id ("time"), n + "Time",
                                            skewed (1.0f, maxDelayMs, 500.0f, 0.1f), defaultTimes[i],
                                            Attr().withStringFromValueFunction (formatMs)));
@@ -99,8 +104,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         layout.add (std::make_unique<APF> (id ("drive_out"), n + "Drive Output",
                                            juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                            Attr().withStringFromValueFunction (formatDb)));
-        layout.add (std::make_unique<APC> (id ("drive_pos"), n + "Drive Position",
-                                           juce::StringArray { "Pre", "Post" }, 0));
 
         // Modulation
         layout.add (std::make_unique<APB> (id ("mod_on"), n + "Mod On", false));
@@ -123,11 +126,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         layout.add (std::make_unique<APF> (id ("lpf"), n + "Low-Pass",
                                            skewed (1000.0f, lpfOffHz, 5000.0f), 8000.0f,
                                            Attr().withStringFromValueFunction ([] (float x, int k) { return x >= lpfOffHz - 1.0f ? juce::String ("Off") : formatHz (x, k); })));
-        layout.add (std::make_unique<APF> (id ("filter_q"), n + "Filter Resonance",
-                                           juce::NormalisableRange<float> (0.5f, 4.0f, 0.01f, 0.5f), 0.707f,
-                                           Attr().withStringFromValueFunction ([] (float x, int) { return "Q " + juce::String (x, 2); })));
-        layout.add (std::make_unique<APC> (id ("filter_pos"), n + "Filter Position",
-                                           juce::StringArray { "Feedback", "Output" }, 0));
     }
 
     // ---------------- Dynamic delay (ducker) ----------------

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
+#include <algorithm>
 
 namespace Params
 {
@@ -16,10 +18,58 @@ namespace Params
 
     // Per-delay parameter names (use with delay()):
     //   mode (Off / On / Link), time, sync, division, feedback, level, pan, pingpong
-    //   drive_on, drive, drive_tone, drive_out, drive_pos (Pre / Post)
+    //   order (signal chain order of the four modules, one of 24 permutations)
+    //   drive_on, drive, drive_tone, drive_out
     //   mod_on, mod_rate, mod_depth, mod_spread, mod_shape
-    //   hpf, lpf, filter_q, filter_pos (Feedback / Output)
+    //   hpf, lpf
     enum Mode { modeOff = 0, modeOn = 1, modeLink = 2 };
+
+    // ---- Per-delay signal chain --------------------------------------------------------
+    // Each delay runs Drive, Mod, Filter and the Delay line itself in a user-set order.
+    // Mod directly next to the Delay wobbles the delay time; anywhere else it is a vibrato.
+    enum Module { moduleDrive = 0, moduleMod = 1, moduleFilter = 2, moduleDelay = 3 };
+    constexpr int numModules = 4;
+    constexpr int numOrders = 24;
+    using Order = std::array<int, numModules>;
+
+    /** All 24 orders, lexicographic (index 0 = Drive, Mod, Filter, Delay). */
+    inline const std::array<Order, numOrders>& allOrders()
+    {
+        static const auto table = []
+        {
+            std::array<Order, numOrders> t {};
+            Order o { 0, 1, 2, 3 };
+            int i = 0;
+            do { t[(size_t) i++] = o; } while (std::next_permutation (o.begin(), o.end()));
+            return t;
+        }();
+        return table;
+    }
+
+    inline Order orderFromIndex (int index)
+    {
+        return allOrders()[(size_t) juce::jlimit (0, numOrders - 1, index)];
+    }
+
+    inline int indexFromOrder (const Order& o)
+    {
+        const auto& t = allOrders();
+        for (int i = 0; i < numOrders; ++i)
+            if (t[(size_t) i] == o) return i;
+        return 0;
+    }
+
+    inline const char* moduleName (int m)
+    {
+        static const char* names[] = { "Drive", "Mod", "Filter", "Delay" };
+        return names[juce::jlimit (0, numModules - 1, m)];
+    }
+
+    /** Default chain: Drive > Mod > Delay > Filter. */
+    inline int defaultOrderIndex() { return indexFromOrder ({ moduleDrive, moduleMod, moduleDelay, moduleFilter }); }
+
+    /** Butterworth Q for the fixed-slope filters. */
+    constexpr float filterQ = 0.70710678f;
 
     // Dynamic delay (ducker) - global
     inline const juce::String duckOn      { "duck_on" };

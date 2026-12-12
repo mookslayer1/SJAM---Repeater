@@ -22,6 +22,10 @@ namespace
 
     void setD (RepeaterAudioProcessor& p, int tap, const char* name, float value) { set (p, Params::delay (tap, name), value); }
 
+    void setOrder (RepeaterAudioProcessor& p, int tap, Params::Order o) { setD (p, tap, "order", (float) Params::indexFromOrder (o)); }
+
+    using M = Params::Module;
+
     constexpr double sr = 48000.0;
     constexpr int block = 512;
 
@@ -203,7 +207,7 @@ int main (int argc, char** argv)
         check (diff > 0.1f, "Link engages drive/mod even with their switches off (max diff " + juce::String (diff, 2) + ")");
     }
 
-    std::cout << "Drive Pre vs Post" << std::endl;
+    std::cout << "Chain order: Drive before vs after the Delay" << std::endl;
     {
         auto render = [&] (bool post)
         {
@@ -211,7 +215,8 @@ int main (int argc, char** argv)
             cleanWet (*p);
             setD (*p, 0, "drive_on", 1.0f);
             setD (*p, 0, "drive", 80.0f);
-            setD (*p, 0, "drive_pos", post ? 1.0f : 0.0f);
+            if (post) setOrder (*p, 0, { M::moduleMod, M::moduleDelay, M::moduleDrive, M::moduleFilter });
+            else      setOrder (*p, 0, { M::moduleDrive, M::moduleMod, M::moduleDelay, M::moduleFilter });
             setD (*p, 0, "time", 100.0f);
             setD (*p, 0, "feedback", 70.0f);
             p->prepareToPlay (sr, block);
@@ -221,7 +226,56 @@ int main (int argc, char** argv)
         const float preLate  = rmsIn (pre, 0.6, 0.65);
         const float postLate = rmsIn (post, 0.6, 0.65);
         check (allFinite (pre) && allFinite (post), "both finite");
-        check (postLate > preLate * 1.5f, "post-drive lifts the late repeats (" + juce::String (postLate / juce::jmax (1.0e-9f, preLate), 1) + "x)");
+        check (postLate > preLate * 1.5f, "drive after the delay lifts the late repeats (" + juce::String (postLate / juce::jmax (1.0e-9f, preLate), 1) + "x)");
+    }
+
+    std::cout << "Chain order: every one of the 24 orders" << std::endl;
+    {
+        bool namesOk = true, roundTrip = true;
+        auto holder = makePlugin();
+        auto* param = dynamic_cast<juce::AudioParameterChoice*> (holder->apvts.getParameter (Params::delay (0, "order")));
+        namesOk = param != nullptr && param->choices.size() == Params::numOrders
+                  && param->getCurrentChoiceName() == "Drive > Mod > Delay > Filter";
+        for (int i = 0; i < Params::numOrders; ++i)
+            roundTrip = roundTrip && Params::indexFromOrder (Params::orderFromIndex (i)) == i;
+        check (namesOk, "24 named orders, default Drive > Mod > Delay > Filter");
+        check (roundTrip, "order index <-> order round trip");
+
+        bool allEcho = true;
+        for (int i = 0; i < Params::numOrders; ++i)
+        {
+            auto p = makePlugin();
+            cleanWet (*p);
+            setD (*p, 0, "order", (float) i);
+            setD (*p, 0, "time", 100.0f);
+            setD (*p, 0, "feedback", 0.0f);
+            p->prepareToPlay (sr, block);
+            auto out = run (*p, 0.2, impulse);
+            allEcho = allEcho && allFinite (out) && peakIn (out, 0.095, 0.108) > 0.5f && peakIn (out, 0.0, 0.09) < 1.0e-3f;
+        }
+        check (allEcho, "a clean echo at ~100 ms in all 24 orders");
+    }
+
+    std::cout << "Mod position: next to the Delay = delay time, elsewhere = vibrato" << std::endl;
+    {
+        auto echoTime = [&] (Params::Order o)
+        {
+            auto p = makePlugin();
+            cleanWet (*p);
+            setOrder (*p, 0, o);
+            setD (*p, 0, "time", 100.0f);
+            setD (*p, 0, "feedback", 0.0f);
+            p->prepareToPlay (sr, block);
+            auto out = run (*p, 0.2, impulse);
+            int best = 0; float m = 0.0f;
+            for (int i = 0; i < out.getNumSamples(); ++i)
+                if (std::abs (out.getSample (0, i)) > m) { m = std::abs (out.getSample (0, i)); best = i; }
+            return 1000.0 * best / sr;
+        };
+        const double adjacent = echoTime ({ M::moduleDrive, M::moduleMod, M::moduleDelay, M::moduleFilter });
+        const double apart    = echoTime ({ M::moduleMod, M::moduleFilter, M::moduleDrive, M::moduleDelay });
+        check (std::abs (adjacent - 100.0) < 0.1, "Mod next to Delay: echo at " + juce::String (adjacent, 2) + " ms");
+        check (std::abs (apart - 101.0) < 0.1, "Mod as vibrato: its 1 ms stage in the chain (" + juce::String (apart, 2) + " ms)");
     }
 
     std::cout << "Ducking: repeats are pushed down while input plays, recover in the gap" << std::endl;
@@ -250,7 +304,7 @@ int main (int argc, char** argv)
         check (afterDb > -1.0f, "wet recovers in the gap (" + juce::String (afterDb, 1) + " dB)");
     }
 
-    std::cout << "Stress: 3 delays linked, 110 % feedback, drive 100 %, mod, resonant filters" << std::endl;
+    std::cout << "Stress: 3 delays linked, 110 % feedback, drive 100 %, mod, mixed chain orders" << std::endl;
     {
         auto p = makePlugin();
         for (int i = 0; i < 3; ++i)
@@ -259,12 +313,11 @@ int main (int argc, char** argv)
             setD (*p, i, "feedback", 110.0f);
             setD (*p, i, "pingpong", 1.0f);
             setD (*p, i, "drive", 100.0f);
-            setD (*p, i, "drive_pos", (float) (i % 2));
+            setD (*p, i, "order", (float) (i * 7 + 3));
             setD (*p, i, "mod_depth", 10.0f);
             setD (*p, i, "mod_rate", 8.0f);
             setD (*p, i, "mod_shape", 2.0f);
-            setD (*p, i, "filter_q", 4.0f);
-            setD (*p, i, "filter_pos", (float) (i == 2));
+            setD (*p, i, "hpf", 400.0f);
         }
         set (*p, Params::duckOn, 1.0f);
         juce::Random rng (1);
@@ -274,9 +327,10 @@ int main (int argc, char** argv)
 
         set (*p, Params::routing, 0.0f);
         setD (*p, 1, "mode", 0.0f);
-        setD (*p, 0, "drive_pos", 1.0f);
+        setD (*p, 0, "order", 23.0f);
+        setD (*p, 2, "order", 0.0f);
         out = run (*p, 2.0, [&] (int64_t, int) { return rng.nextFloat() - 0.5f; });
-        check (allFinite (out), "finite after switching routing / modes / drive position");
+        check (allFinite (out), "finite after switching routing / modes / chain order");
     }
 
     std::cout << "Mono in -> stereo out layout and odd block sizes" << std::endl;
@@ -304,7 +358,7 @@ int main (int argc, char** argv)
         setD (*p, 0, "drive_on", 1.0f);
         setD (*p, 1, "mode", (float) Params::modeLink);
         setD (*p, 1, "sync", 1.0f);
-        setD (*p, 1, "drive_pos", 1.0f);
+        setOrder (*p, 1, { M::moduleFilter, M::moduleDelay, M::moduleDrive, M::moduleMod });
         setD (*p, 0, "mod_on", 1.0f);
         set (*p, Params::duckOn, 1.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());

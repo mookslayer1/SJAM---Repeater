@@ -52,29 +52,31 @@ private:
     {
         std::atomic<float> *mode = nullptr, *time = nullptr, *sync = nullptr, *division = nullptr,
                            *feedback = nullptr, *level = nullptr, *pan = nullptr, *pingPong = nullptr,
-                           *driveOn = nullptr, *drive = nullptr, *driveTone = nullptr, *driveOut = nullptr, *drivePos = nullptr,
+                           *order = nullptr,
+                           *driveOn = nullptr, *drive = nullptr, *driveTone = nullptr, *driveOut = nullptr,
                            *modOn = nullptr, *modRate = nullptr, *modDepth = nullptr, *modSpread = nullptr, *modShape = nullptr,
-                           *hpf = nullptr, *lpf = nullptr, *filterQ = nullptr, *filterPos = nullptr;
+                           *hpf = nullptr, *lpf = nullptr;
     };
 
     struct Tap
     {
         sjam::DelayLine line;
+        sjam::DelayLine vibrato;       // Mod as a stand-alone vibrato (when not next to the delay)
         sjam::Overdrive drive;
         sjam::Lfo lfo;
-        sjam::ToneFilter outputFilter;
+        sjam::ToneFilter chainFilter;  // Filter module (fixed Butterworth slopes)
         sjam::Smoother enable, gainL, gainR, modDepth, hpfHz, lpfHz;
 
         bool active = false;   // producing audio (enabled, or fading out)
         bool enabled = false;
-        bool drivePost = false;
+        Params::Order order { Params::moduleDrive, Params::moduleMod, Params::moduleDelay, Params::moduleFilter };
+        bool modOnTime = true;         // Mod directly next to the Delay -> modulates the delay time
         float driveAmount = 0.3f, driveTone = 6000.0f, driveOut = 0.0f;
         float modRate = 0.5f;
         double modSpread = 0.25;
         sjam::Lfo::Shape modShape = sjam::Lfo::Shape::sine;
-        bool filterOnOutput = false;
-
         float bufL[chunkSize] {}, bufR[chunkSize] {};
+        float modL[chunkSize] {}, modR[chunkSize] {};
     };
 
     std::atomic<float>* pRouting = nullptr;

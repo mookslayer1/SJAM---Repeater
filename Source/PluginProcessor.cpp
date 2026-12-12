@@ -21,12 +21,12 @@ RepeaterAudioProcessor::RepeaterAudioProcessor()
         t.mode = d ("mode");            t.time = d ("time");           t.sync = d ("sync");
         t.division = d ("division");    t.feedback = d ("feedback");   t.level = d ("level");
         t.pan = d ("pan");              t.pingPong = d ("pingpong");
+        t.order = d ("order");
         t.driveOn = d ("drive_on");     t.drive = d ("drive");         t.driveTone = d ("drive_tone");
-        t.driveOut = d ("drive_out");   t.drivePos = d ("drive_pos");
+        t.driveOut = d ("drive_out");
         t.modOn = d ("mod_on");         t.modRate = d ("mod_rate");    t.modDepth = d ("mod_depth");
         t.modSpread = d ("mod_spread"); t.modShape = d ("mod_shape");
-        t.hpf = d ("hpf");              t.lpf = d ("lpf");             t.filterQ = d ("filter_q");
-        t.filterPos = d ("filter_pos");
+        t.hpf = d ("hpf");              t.lpf = d ("lpf");
     }
 
     pDuckOn      = p (Params::duckOn);
@@ -73,9 +73,13 @@ void RepeaterAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     {
         auto& t = taps[i];
         t.line.prepare (sr, maxSeconds);
+        t.vibrato.prepare (sr, (Params::maxModDepthMs + 5.0) / 1000.0);
+        t.vibrato.setFeedback (0.0f);
+        t.vibrato.setDelaySamples ((float) (0.001 * sr)); // 1 ms base; modulation adds on top
+        t.vibrato.snapDelay();
         t.drive.prepare (sr, chunkSize);
         t.lfo.prepare (sr);
-        t.outputFilter.reset();
+        t.chainFilter.reset();
         t.enable.prepare (sr, 15.0f, 0.0f);
         t.gainL.prepare (sr, 20.0f, 0.0f);
         t.gainR.prepare (sr, 20.0f, 0.0f);
@@ -123,8 +127,9 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
         {
             t.line.reset();
             t.drive.reset();
+            t.vibrato.reset();
             t.lfo.reset();
-            t.outputFilter.reset();
+            t.chainFilter.reset();
             t.active = true;
         }
         t.enable.setTarget (t.enabled ? 1.0f : 0.0f);
@@ -149,9 +154,18 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
         t.gainL.setTarget (level * (pan > 0.0f ? 1.0f - pan : 1.0f));
         t.gainR.setTarget (level * (pan < 0.0f ? 1.0f + pan : 1.0f));
 
+        // Chain order. Mod right next to the Delay wobbles its time; elsewhere it's a vibrato.
+        t.order = Params::orderFromIndex ((int) p.order->load());
+        int modPos = 0, delayPos = 0;
+        for (int k = 0; k < Params::numModules; ++k)
+        {
+            if (t.order[(size_t) k] == Params::moduleMod)   modPos = k;
+            if (t.order[(size_t) k] == Params::moduleDelay) delayPos = k;
+        }
+        t.modOnTime = std::abs (modPos - delayPos) == 1;
+
         // Drive
         t.drive.setOn (t.enabled && (link || p.driveOn->load() > 0.5f));
-        t.drivePost   = p.drivePos->load() > 0.5f;
         t.driveAmount = p.drive->load() * 0.01f;
         t.driveTone   = p.driveTone->load();
         t.driveOut    = p.driveOut->load();
@@ -170,11 +184,9 @@ void RepeaterAudioProcessor::updateChunkParameters (float bpm)
         const float lp = t.lpfHz.next();
         const bool hpOn = p.hpf->load() > Params::hpfOffHz + 0.5f || hp > Params::hpfOffHz + 0.5f;
         const bool lpOn = p.lpf->load() < Params::lpfOffHz - 1.0f || lp < Params::lpfOffHz - 1.0f;
-        const float q = p.filterQ->load();
-        t.filterOnOutput = p.filterPos->load() > 0.5f;
-        t.line.setFilter (hp, hpOn, lp, lpOn, q, ! t.filterOnOutput);
-        if (t.filterOnOutput)
-            t.outputFilter.set (hp, hpOn, lp, lpOn, q, sr);
+        t.line.setFilter (hp, false, lp, false, Params::filterQ, false); // the filter is its own module now
+        t.vibrato.setFilter (hp, false, lp, false, Params::filterQ, false);
+        t.chainFilter.set (hp, hpOn, lp, lpOn, Params::filterQ, sr);
     }
 
     // Ducker
@@ -205,38 +217,70 @@ void RepeaterAudioProcessor::processChunk (int start, int num, float& maxReducti
         std::copy (srcL, srcL + num, t.bufL);
         std::copy (srcR, srcR + num, t.bufR);
 
-        if (! t.drivePost)
-            t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
-
+        // Modulation signal for this chunk (used by the delay time or the vibrato)
+        bool modActive = false;
         for (int i = 0; i < num; ++i)
         {
             t.lfo.advance (t.modRate);
             const float depth = t.modDepth.next();
-            float modL = 0.0f, modR = 0.0f;
             if (depth > 1.0e-3f)
             {
                 const auto seed = (uint32_t) (k + 1);
-                modL = depth * 0.5f * (1.0f + t.lfo.value (t.modShape, 0.0, seed));
-                modR = depth * 0.5f * (1.0f + t.lfo.value (t.modShape, t.modSpread, seed));
+                t.modL[i] = depth * 0.5f * (1.0f + t.lfo.value (t.modShape, 0.0, seed));
+                t.modR[i] = depth * 0.5f * (1.0f + t.lfo.value (t.modShape, t.modSpread, seed));
+                modActive = true;
             }
-            float yL, yR;
-            t.line.process (t.bufL[i], t.bufR[i], modL, modR, yL, yR);
-            t.bufL[i] = yL;
-            t.bufR[i] = yR;
+            else
+            {
+                t.modL[i] = t.modR[i] = 0.0f;
+            }
         }
 
-        if (t.drivePost)
-            t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
+        // Run the chain in the user's order
+        for (const int module : t.order)
+        {
+            switch (module)
+            {
+                case Params::moduleDrive:
+                    t.drive.process (t.bufL, t.bufR, num, t.driveAmount, t.driveTone, t.driveOut);
+                    break;
+
+                case Params::moduleFilter:
+                    for (int i = 0; i < num; ++i)
+                    {
+                        t.bufL[i] = t.chainFilter.process (t.bufL[i], 0);
+                        t.bufR[i] = t.chainFilter.process (t.bufR[i], 1);
+                    }
+                    break;
+
+                case Params::moduleMod:
+                    if (! t.modOnTime)
+                        for (int i = 0; i < num; ++i)
+                        {
+                            float yL, yR;
+                            t.vibrato.process (t.bufL[i], t.bufR[i], t.modL[i], t.modR[i], yL, yR);
+                            t.bufL[i] = yL;
+                            t.bufR[i] = yR;
+                        }
+                    break;
+
+                case Params::moduleDelay:
+                default:
+                    for (int i = 0; i < num; ++i)
+                    {
+                        const bool timeMod = t.modOnTime && modActive;
+                        float yL, yR;
+                        t.line.process (t.bufL[i], t.bufR[i], timeMod ? t.modL[i] : 0.0f, timeMod ? t.modR[i] : 0.0f, yL, yR);
+                        t.bufL[i] = yL;
+                        t.bufR[i] = yR;
+                    }
+                    break;
+            }
+        }
 
         for (int i = 0; i < num; ++i)
         {
-            float yL = t.bufL[i], yR = t.bufR[i];
-            if (t.filterOnOutput)
-            {
-                yL = t.outputFilter.process (yL, 0);
-                yR = t.outputFilter.process (yR, 1);
-            }
-
+            const float yL = t.bufL[i], yR = t.bufR[i];
             const float e = t.enable.next();
             accL[i] += yL * e * t.gainL.next();
             accR[i] += yR * e * t.gainR.next();

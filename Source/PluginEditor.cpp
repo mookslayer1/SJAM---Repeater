@@ -480,10 +480,38 @@ void GainReductionMeter::paint (juce::Graphics& g)
 // =====================================================================================
 Well::Well (const juce::String& t, juce::Colour a) : accent (a), title (t) {}
 
+void Well::enableMoveButtons (std::function<void (int)> onMove)
+{
+    upButton   = std::make_unique<MoveButton> (true, accent);
+    downButton = std::make_unique<MoveButton> (false, accent);
+    upButton->setTooltip ("Move earlier in this delay's chain");
+    downButton->setTooltip ("Move later in this delay's chain");
+    upButton->onClick   = [onMove] { onMove (-1); };
+    downButton->onClick = [onMove] { onMove (+1); };
+    addAndMakeVisible (*upButton);
+    addAndMakeVisible (*downButton);
+}
+
+void Well::setMovable (bool canMoveUp, bool canMoveDown)
+{
+    if (upButton != nullptr)   upButton->setEnabled (canMoveUp);
+    if (downButton != nullptr) downButton->setEnabled (canMoveDown);
+}
+
+void Well::setSubtitle (const juce::String& text)
+{
+    if (subtitle != text)
+    {
+        subtitle = text;
+        repaint (subtitleArea);
+    }
+}
+
 void Well::setContentAlpha (float a)
 {
     for (auto* c : items) c->setAlpha (a);
     if (right != nullptr) right->setAlpha (a);
+    if (footer != nullptr) footer->setAlpha (a);
 }
 
 void Well::paint (juce::Graphics& g)
@@ -499,14 +527,42 @@ void Well::paint (juce::Graphics& g)
         drawEngraved (g, title.toUpperCase(), juce::Rectangle<float> (r.getX() + 24.0f, r.getY() + 5.0f, 120.0f, 20.0f),
                       juce::Justification::centredLeft, C::text);
     }
+
+    if (subtitle.isNotEmpty() && ! subtitleArea.isEmpty())
+    {
+        g.setFont (font (9.0f, true));
+        drawEngraved (g, subtitle, subtitleArea.toFloat(), juce::Justification::centredLeft, accent.withAlpha (0.75f));
+    }
 }
 
 void Well::resized()
 {
     auto r = getLocalBounds().reduced (6, 5);
     auto header = r.removeFromTop (22);
-    if (left != nullptr)  left->setBounds (header.removeFromLeft (leftWidth));
-    if (right != nullptr) right->setBounds (header.removeFromRight (rightWidth));
+
+    if (downButton != nullptr)
+    {
+        downButton->setBounds (header.removeFromRight (20).reduced (0, 1));
+        header.removeFromRight (3);
+        upButton->setBounds (header.removeFromRight (20).reduced (0, 1));
+        header.removeFromRight (6);
+    }
+    if (right != nullptr)
+    {
+        right->setBounds (header.removeFromRight (rightWidth));
+        header.removeFromRight (4);
+    }
+    if (left != nullptr)
+        left->setBounds (header.removeFromLeft (leftWidth));
+    else
+        header.removeFromLeft (80); // painted title
+    subtitleArea = header.withTrimmedLeft (8);
+
+    if (footer != nullptr)
+    {
+        footer->setBounds (r.removeFromBottom (footerHeight));
+        r.removeFromBottom (4);
+    }
     r.removeFromTop (2);
 
     if (items.empty()) return;
@@ -514,6 +570,44 @@ void Well::resized()
     const int w = r.getWidth() / n;
     for (int i = 0; i < n; ++i)
         items[(size_t) i]->setBounds (i == n - 1 ? r : r.removeFromLeft (w));
+}
+
+// =====================================================================================
+MoveButton::MoveButton (bool pointsUp, juce::Colour a) : juce::Button (pointsUp ? "up" : "down"), up (pointsUp), accent (a) {}
+
+void MoveButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.7f));
+    g.fillRoundedRectangle (r.translated (0.0f, 1.0f), 3.0f);
+    g.setColour (C::edge);
+    g.fillRoundedRectangle (r, 3.0f);
+    auto face = r.reduced (1.2f);
+    juce::ColourGradient grad (down ? juce::Colour (0xff1f2328) : juce::Colour (0xff3c424b), 0.0f, face.getY(),
+                               down ? juce::Colour (0xff2c3139) : juce::Colour (0xff22262c), 0.0f, face.getBottom(), false);
+    g.setGradientFill (grad);
+    g.fillRoundedRectangle (face, 2.5f);
+    g.setColour (juce::Colours::white.withAlpha (highlighted && isEnabled() ? 0.18f : 0.09f));
+    g.drawLine (face.getX() + 2.0f, face.getY() + 0.5f, face.getRight() - 2.0f, face.getY() + 0.5f, 1.0f);
+
+    const auto c = face.getCentre();
+    const float w = juce::jmin (face.getWidth(), face.getHeight()) * 0.26f;
+    juce::Path tri;
+    if (up) tri.addTriangle (c.x - w, c.y + w * 0.6f, c.x + w, c.y + w * 0.6f, c.x, c.y - w * 0.8f);
+    else    tri.addTriangle (c.x - w, c.y - w * 0.6f, c.x + w, c.y - w * 0.6f, c.x, c.y + w * 0.8f);
+    g.setColour (isEnabled() ? (highlighted ? accent.brighter (0.3f) : C::text) : C::dim.withAlpha (0.35f));
+    g.fillPath (tri);
+}
+
+// =====================================================================================
+void Row::resized()
+{
+    auto r = getLocalBounds();
+    const int n = (int) children.size();
+    if (n == 0) return;
+    const int w = r.getWidth() / n;
+    for (int i = 0; i < n; ++i)
+        children[(size_t) i]->setBounds ((i == n - 1 ? r : r.removeFromLeft (w)).reduced (5, 0));
 }
 
 // =====================================================================================
@@ -586,14 +680,16 @@ void RowPlate::layoutContent (juce::Rectangle<int> r)
 
 // =====================================================================================
 DelayModule::DelayModule (APVTS& s, int i)
-    : Plate ("Delay " + juce::String (i + 1), C::delay), index (i),
-      driveWell ("Drive", C::drive), modWell ("Mod", C::mod), filterWell ("Filter", C::filter)
+    : Plate ("Delay " + juce::String (i + 1), C::delay), state (s), index (i),
+      order (Params::orderFromIndex (Params::defaultOrderIndex())),
+      delayWell ("Delay", C::delay), driveWell ("Drive", C::drive), modWell ("Mod", C::mod), filterWell ("Filter", C::filter)
 {
     auto id = [i] (const char* name) { return Params::delay (i, name); };
 
     modeSwitch = &make<SlideSwitch> (s, id ("mode"), juce::StringArray { "OFF", "ON", "LINK" }, C::delay);
     setHeaderRight (*modeSwitch, 150);
 
+    // Delay
     time     = &make<Knob> (s, id ("time"), "Time", C::delay);
     feedback = &make<Knob> (s, id ("feedback"), "Feedback", C::delay);
     level    = &make<Knob> (s, id ("level"), "Level", C::delay);
@@ -601,87 +697,121 @@ DelayModule::DelayModule (APVTS& s, int i)
     division = &make<Choice> (s, id ("division"), "", C::delay);
     sync     = &make<Toggle> (s, id ("sync"), "SYNC", C::delay);
     pingPong = &make<Toggle> (s, id ("pingpong"), "PING-PONG", C::delay);
-    for (juce::Component* c : { (juce::Component*) time, (juce::Component*) feedback, (juce::Component*) level,
-                                (juce::Component*) pan, (juce::Component*) division, (juce::Component*) sync, (juce::Component*) pingPong })
-        addAndMakeVisible (c);
+    for (auto* k : { time, feedback, level, pan })
+        delayWell.addItem (*k);
+    auto& footer = make<Row>();
+    footer.add (*division);
+    footer.add (*sync);
+    footer.add (*pingPong);
+    delayWell.setFooter (footer, 24);
 
     // Drive
     driveOn = &make<Toggle> (s, id ("drive_on"), "DRIVE", C::drive);
     driveWell.setHeaderLeft (*driveOn, 84);
-    driveWell.setHeaderRight (make<SlideSwitch> (s, id ("drive_pos"), juce::StringArray { "PRE", "POST" }, C::drive), 96);
     driveWell.addItem (make<Knob> (s, id ("drive"), "Drive", C::drive));
     driveWell.addItem (make<Knob> (s, id ("drive_tone"), "Tone", C::drive));
     driveWell.addItem (make<Knob> (s, id ("drive_out"), "Output", C::drive));
-    addAndMakeVisible (driveWell);
 
     // Modulation
     modOn = &make<Toggle> (s, id ("mod_on"), "MOD", C::mod);
-    modWell.setHeaderLeft (*modOn, 84);
-    modWell.setHeaderRight (make<Choice> (s, id ("mod_shape"), "", C::mod), 96);
+    modWell.setHeaderLeft (*modOn, 70);
+    modWell.setHeaderRight (make<Choice> (s, id ("mod_shape"), "", C::mod), 84);
     modWell.addItem (make<Knob> (s, id ("mod_rate"), "Rate", C::mod));
     modWell.addItem (make<Knob> (s, id ("mod_depth"), "Depth", C::mod));
     modWell.addItem (make<Knob> (s, id ("mod_spread"), "Stereo", C::mod));
-    addAndMakeVisible (modWell);
 
-    // Filter
-    filterWell.setHeaderRight (make<SlideSwitch> (s, id ("filter_pos"), juce::StringArray { "FDBK", "OUT" }, C::filter), 96);
+    // Filter (fixed Butterworth slopes, no resonance)
     filterWell.addItem (make<Knob> (s, id ("hpf"), "High-Pass", C::filter));
     filterWell.addItem (make<Knob> (s, id ("lpf"), "Low-Pass", C::filter));
-    filterWell.addItem (make<Knob> (s, id ("filter_q"), "Resonance", C::filter));
-    addAndMakeVisible (filterWell);
+
+    for (int m = 0; m < Params::numModules; ++m)
+    {
+        wellFor (m).enableMoveButtons ([this, m] (int dir) { moveModule (m, dir); });
+        addAndMakeVisible (wellFor (m));
+    }
+}
+
+Well& DelayModule::wellFor (int module)
+{
+    switch (module)
+    {
+        case Params::moduleDrive:  return driveWell;
+        case Params::moduleMod:    return modWell;
+        case Params::moduleFilter: return filterWell;
+        default:                   return delayWell;
+    }
+}
+
+void DelayModule::moveModule (int module, int direction)
+{
+    auto o = order;
+    const auto it = std::find (o.begin(), o.end(), module);
+    const int pos = (int) std::distance (o.begin(), it);
+    const int target = pos + direction;
+    if (target < 0 || target >= Params::numModules) return;
+    std::swap (o[(size_t) pos], o[(size_t) target]);
+
+    if (auto* p = state.getParameter (Params::delay (index, "order")))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) Params::indexFromOrder (o)));
+        p->endChangeGesture();
+    }
+    refresh (state);
 }
 
 void DelayModule::layoutContent (juce::Rectangle<int> r)
 {
-    const int gap = 8;
-    const int coreH = juce::roundToInt ((float) r.getHeight() * 0.215f);
-    const int rowH = 26;
-    const int wellH = (r.getHeight() - coreH - rowH - 4 * gap) / 3;
+    // Modules stack top to bottom in signal order. The Delay well is taller (it has a footer row).
+    const int gap = 7;
+    const float delayShare = 1.45f;
+    const float unit = (float) (r.getHeight() - gap * (Params::numModules - 1)) / (3.0f + delayShare);
 
-    auto core = r.removeFromTop (coreH);
-    const int kw = core.getWidth() / 4;
-    time->setBounds (core.removeFromLeft (kw));
-    feedback->setBounds (core.removeFromLeft (kw));
-    level->setBounds (core.removeFromLeft (kw));
-    pan->setBounds (core);
-
-    r.removeFromTop (gap);
-    auto row = r.removeFromTop (rowH);
-    const int third = row.getWidth() / 3;
-    division->setBounds (row.removeFromLeft (third).reduced (4, 0));
-    sync->setBounds (row.removeFromLeft (third).reduced (6, 1));
-    pingPong->setBounds (row.reduced (6, 1));
-
-    r.removeFromTop (gap);
-    driveWell.setBounds (r.removeFromTop (wellH));
-    r.removeFromTop (gap);
-    modWell.setBounds (r.removeFromTop (wellH));
-    r.removeFromTop (gap);
-    filterWell.setBounds (r);
+    for (int k = 0; k < Params::numModules; ++k)
+    {
+        const int m = order[(size_t) k];
+        const int h = (k == Params::numModules - 1) ? r.getHeight()
+                                                    : juce::roundToInt (unit * (m == Params::moduleDelay ? delayShare : 1.0f));
+        wellFor (m).setBounds (r.removeFromTop (h));
+        r.removeFromTop (gap);
+    }
 }
 
 void DelayModule::refresh (APVTS& s)
 {
-    const int mode = juce::roundToInt (s.getRawParameterValue (Params::delay (index, "mode"))->load());
+    auto value = [&] (const char* name) { return s.getRawParameterValue (Params::delay (index, name))->load(); };
+
+    const auto newOrder = Params::orderFromIndex (juce::roundToInt (value ("order")));
+    if (newOrder != order)
+    {
+        order = newOrder;
+        resized();
+    }
+
+    int modPos = 0, delayPos = 0;
+    for (int k = 0; k < Params::numModules; ++k)
+    {
+        wellFor (order[(size_t) k]).setMovable (k > 0, k < Params::numModules - 1);
+        if (order[(size_t) k] == Params::moduleMod)   modPos = k;
+        if (order[(size_t) k] == Params::moduleDelay) delayPos = k;
+    }
+    modWell.setSubtitle (std::abs (modPos - delayPos) == 1 ? "DELAY TIME" : "VIBRATO");
+
+    const int mode = juce::roundToInt (value ("mode"));
     const bool on = mode != Params::modeOff;
     const bool link = mode == Params::modeLink;
-    const bool synced = s.getRawParameterValue (Params::delay (index, "sync"))->load() > 0.5f;
-    const bool driveActive = on && (link || s.getRawParameterValue (Params::delay (index, "drive_on"))->load() > 0.5f);
-    const bool modActive = on && (link || s.getRawParameterValue (Params::delay (index, "mod_on"))->load() > 0.5f);
+    const bool synced = value ("sync") > 0.5f;
+    const bool driveActive = on && (link || value ("drive_on") > 0.5f);
+    const bool modActive = on && (link || value ("mod_on") > 0.5f);
 
     const float a = on ? 1.0f : 0.42f;
-    for (juce::Component* c : { (juce::Component*) feedback, (juce::Component*) level, (juce::Component*) pan,
-                                (juce::Component*) sync, (juce::Component*) pingPong })
-        c->setAlpha (a);
-    driveWell.setAlpha (a);
-    modWell.setAlpha (a);
-    filterWell.setAlpha (a);
+    for (auto* w : { &delayWell, &driveWell, &modWell, &filterWell })
+        w->setAlpha (a);
 
     time->slider.setEnabled (! synced);
     time->label.setText (synced ? "TIME (SYNC)" : "TIME", juce::dontSendNotification);
-    time->setAlpha (a);
     division->box.setEnabled (synced);
-    division->setAlpha (a * (synced ? 1.0f : 0.45f));
+    division->setAlpha (synced ? 1.0f : 0.45f);
 
     driveOn->setForcedOn (link);
     modOn->setForcedOn (link);

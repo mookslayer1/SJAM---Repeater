@@ -1,4 +1,4 @@
-# Grim Repeater v2.0
+# Grim Repeater v3.0
 
 SJAM Audio's triple delay plugin, built with JUCE 8. It comes as a VST3, plus an AU on macOS.
 
@@ -12,8 +12,8 @@ Input ─┬──────────────────────�
        └─► Delay 3 ─┘
             (parallel shown; in serial, Delay 1 → Delay 2 → Delay 3)
 
-Inside each delay:
-  in ─► [Drive: Pre] ─► delay line (Mod on the time, Filter in the feedback loop) ─► [Drive: Post] ─► [Filter: Out] ─► level / pan
+Inside each delay, four modules run in an order you choose (default shown):
+  in ─► Drive ─► Mod ─► Delay ─► Filter ─► level / pan
 ```
 
 ## Delay modules
@@ -26,9 +26,10 @@ Each delay is a self-contained unit with its own Drive, Mod and Filter.
 | Time / Sync + Division | 1 ms to 4 s, or tempo sync from 1/32 to 1/1 (dotted and triplet values too). Changing the time glides like tape. |
 | Feedback | 0 to 110 %. Above 100 % the repeats bloom through a soft limiter instead of running away. |
 | Level, Pan, Ping-Pong | Output level, stereo position, and repeats that bounce left and right. |
-| **Drive** (Pre / Post) | **Pre** drives the signal going into the delay. **Post** drives every repeat that comes out. The stage has low headroom, so at low settings peaks round off smoothly. Turned all the way up, it becomes a squishy, sagging fuzz. Controls: Drive, Tone, Output. |
-| **Mod** | Modulates the delay time: Rate, Depth (0 to 10 ms), Stereo spread, and Shape (Sine / Triangle / Random). Settings range from chorus to tape wow. |
-| **Filter** (Fdbk / Out) | High-pass, Low-pass and Resonance. In **Fdbk** each repeat gets darker and thinner than the last; in **Out** the filter shapes this delay's output once. |
+| **Chain order** | Each module (Delay, Drive, Mod, Filter) has up/down arrows. They move it earlier or later in that delay's chain, and the modules stack in signal order. All 24 orders are available, and the order is saved with presets and automatable. |
+| **Drive** | Low headroom, so at low settings peaks round off smoothly; fully up, it's a squishy, sagging fuzz. Before the Delay it drives the input; after it, it drives every repeat. Controls: Drive, Tone, Output. |
+| **Mod** | Rate, Depth (0 to 10 ms), Stereo spread and Shape (Sine / Triangle / Random). Directly next to the Delay it wobbles the delay time, from chorus to tape wow. Anywhere else it's a vibrato at that point in the chain. The well shows which: DELAY TIME or VIBRATO. |
+| **Filter** | High-pass and Low-pass with fixed, gentle 12 dB/oct Butterworth slopes. |
 
 ## Global
 
@@ -47,7 +48,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) builds a universal macOS **Grim-Repeater-v2.0.dmg** containing `Install Grim Repeater v2.0.pkg`. Download it from each run's Artifacts.
+GitHub Actions (`.github/workflows/build.yml`) builds a universal macOS **Grim-Repeater-v3.0.dmg** containing `Install Grim Repeater v3.0.pkg`. Download it from each run's Artifacts.
 
 ### Tests
 

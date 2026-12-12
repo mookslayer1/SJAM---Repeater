@@ -89,8 +89,19 @@ namespace ui
         int peakHold = 0;
     };
 
+    /** Small hardware button with an up or down arrow (moves a module in the chain). */
+    class MoveButton : public juce::Button
+    {
+    public:
+        MoveButton (bool pointsUp, juce::Colour accent);
+        void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+    private:
+        bool up;
+        juce::Colour accent;
+    };
+
     // ------------------------------------------------------------------ containers
-    /** Recessed well inside a module (Drive / Mod / Filter). */
+    /** Recessed well inside a delay: one module of its chain (Delay / Drive / Mod / Filter). */
     class Well : public juce::Component
     {
     public:
@@ -98,16 +109,36 @@ namespace ui
         void setHeaderLeft (juce::Component& c, int width)  { addAndMakeVisible (c); left = &c; leftWidth = width; }
         void setHeaderRight (juce::Component& c, int width) { addAndMakeVisible (c); right = &c; rightWidth = width; }
         void addItem (juce::Component& c) { addAndMakeVisible (c); items.push_back (&c); }
+        /** A row under the knobs (e.g. Division / Sync / Ping-Pong). */
+        void setFooter (juce::Component& c, int height) { addAndMakeVisible (c); footer = &c; footerHeight = height; }
+        /** Adds up/down buttons to the header; onMove receives -1 (up) or +1 (down). */
+        void enableMoveButtons (std::function<void (int)> onMove);
+        void setMovable (bool canMoveUp, bool canMoveDown);
+        /** Small engraved note in the header, e.g. what the Mod is doing in this position. */
+        void setSubtitle (const juce::String& text);
         void setContentAlpha (float a);
         void paint (juce::Graphics&) override;
         void resized() override;
         juce::Colour accent;
     private:
-        juce::String title;
+        juce::String title, subtitle;
         juce::Component* left = nullptr;
         juce::Component* right = nullptr;
-        int leftWidth = 0, rightWidth = 0;
+        juce::Component* footer = nullptr;
+        int leftWidth = 0, rightWidth = 0, footerHeight = 0;
         std::vector<juce::Component*> items;
+        std::unique_ptr<MoveButton> upButton, downButton;
+        juce::Rectangle<int> subtitleArea;
+    };
+
+    /** Lays out a row of children with equal widths. */
+    class Row : public juce::Component
+    {
+    public:
+        void add (juce::Component& c) { addAndMakeVisible (c); children.push_back (&c); }
+        void resized() override;
+    private:
+        std::vector<juce::Component*> children;
     };
 
     /** Raised faceplate with screws, a gothic title and a header control on the right. */
@@ -145,7 +176,7 @@ namespace ui
         int sideWidth = 0;
     };
 
-    /** One complete delay: core controls plus its own Drive, Mod and Filter wells. */
+    /** One complete delay: its Delay, Drive, Mod and Filter modules, stacked in chain order. */
     class DelayModule : public Plate
     {
     public:
@@ -154,7 +185,12 @@ namespace ui
     protected:
         void layoutContent (juce::Rectangle<int>) override;
     private:
+        void moveModule (int module, int direction);
+        Well& wellFor (int module);
+
+        APVTS& state;
         int index;
+        Params::Order order;
         std::vector<std::unique_ptr<juce::Component>> owned;
         template <typename T, typename... Args> T& make (Args&&... args)
         {
@@ -166,7 +202,7 @@ namespace ui
         Knob *time = nullptr, *feedback = nullptr, *level = nullptr, *pan = nullptr;
         Choice* division = nullptr;
         Toggle *sync = nullptr, *pingPong = nullptr;
-        Well driveWell, modWell, filterWell;
+        Well delayWell, driveWell, modWell, filterWell;
         Toggle *driveOn = nullptr, *modOn = nullptr;
     };
 }
