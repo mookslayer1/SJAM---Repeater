@@ -7,17 +7,24 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Builds on the user's own Mac (self-hosted runner, set up with scripts/setup-mac-runner.sh)
+    runs-on: [self-hosted, macOS, grim-repeater]
     name: macOS
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          clean: false   # keep the build folder between runs, so rebuilds are quicker
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          cmake --build build --config Release --parallel
 
       - name: Make installer (.pkg inside a .dmg)
         run: |
@@ -45,6 +52,32 @@ jobs:
           productbuild --package GrimRepeater-component.pkg "dmg/Install Grim Repeater v3.1.pkg"
 
           hdiutil create -volname "Grim Repeater v3.1" -srcfolder dmg -fs HFS+ -format UDZO -ov "Grim-Repeater-v3.1.dmg"
+
+      - name: Install on this Mac
+        if: github.ref == 'refs/heads/main'
+        run: |
+          VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
+          AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$VST3_DIR" "$AU_DIR"
+
+          # Remove older Grim Repeater / SJAM Repeater builds so the DAW only lists this one
+          shopt -s nullglob
+          for f in "$VST3_DIR"/Grim\ Repeater*.vst3 "$VST3_DIR"/SJAM\ Repeater*.vst3 \
+                   "$AU_DIR"/Grim\ Repeater*.component "$AU_DIR"/SJAM\ Repeater*.component; do
+            rm -rf "$f" && echo "Removed $f"
+          done
+          for f in /Library/Audio/Plug-Ins/VST3/Grim\ Repeater*.vst3 /Library/Audio/Plug-Ins/VST3/SJAM\ Repeater*.vst3 \
+                   "/Library/Audio/Plug-Ins/Components/"Grim\ Repeater*.component "/Library/Audio/Plug-Ins/Components/"SJAM\ Repeater*.component; do
+            if rm -rf "$f" 2>/dev/null; then echo "Removed $f"
+            else echo "::warning::Couldn't remove $f (it needs an admin password). Delete it in Finder so your DAW doesn't list two copies."
+            fi
+          done
+
+          cp -R "pkgroot/Library/Audio/Plug-Ins/VST3/"*.vst3 "$VST3_DIR/"
+          cp -R "pkgroot/Library/Audio/Plug-Ins/Components/"*.component "$AU_DIR/"
+          xattr -dr com.apple.quarantine "$VST3_DIR"/Grim\ Repeater*.vst3 "$AU_DIR"/Grim\ Repeater*.component 2>/dev/null || true
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          echo "Installed:"; ls -d "$VST3_DIR"/Grim\ Repeater*.vst3 "$AU_DIR"/Grim\ Repeater*.component
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4

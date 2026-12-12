@@ -55,7 +55,13 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) builds a universal macOS **Grim-Repeater-v3.1.dmg** containing `Install Grim Repeater v3.1.pkg`. Download it from each run's Artifacts.
+GitHub Actions (`.github/workflows/build.yml`) builds on the developer's own Mac (a self-hosted runner, labelled `grim-repeater`). Each build on `main` installs itself into `~/Library/Audio/Plug-Ins` (VST3 + AU) and removes older Grim Repeater / SJAM Repeater copies. It also uploads **Grim-Repeater-v3.1.dmg** (containing `Install Grim Repeater v3.1.pkg`) as an artifact for sharing.
+
+To set up the runner on a Mac, get a token from *Settings → Actions → Runners → New self-hosted runner* and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mookslayer1/SJAM---Repeater/main/scripts/setup-mac-runner.sh | bash -s -- YOUR_TOKEN
+```
 
 ### Tests
 
