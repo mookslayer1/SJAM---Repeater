@@ -30,13 +30,13 @@ jobs:
         run: |
           set -e
           ART="build/GrimRepeater_artefacts/Release"
-          VERSION="3.1.0"
+          VERSION="3.2.0"
           rm -rf pkgroot pkgscripts dmg && mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components pkgscripts dmg
 
           # Plugins go into the system-wide plug-in folders
-          cp -R "$ART/VST3/Grim Repeater v3.1.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
-          cp -R "$ART/AU/Grim Repeater v3.1.component" pkgroot/Library/Audio/Plug-Ins/Components/
-          codesign --force --deep --sign - "pkgroot/Library/Audio/Plug-Ins/VST3/Grim Repeater v3.1.vst3" "pkgroot/Library/Audio/Plug-Ins/Components/Grim Repeater v3.1.component"
+          cp -R "$ART/VST3/Grim Repeater.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
+          cp -R "$ART/AU/Grim Repeater.component" pkgroot/Library/Audio/Plug-Ins/Components/
+          codesign --force --deep --sign - "pkgroot/Library/Audio/Plug-Ins/VST3/Grim Repeater.vst3" "pkgroot/Library/Audio/Plug-Ins/Components/Grim Repeater.component"
 
           # After install, make Logic / GarageBand rescan Audio Units
           printf '#!/bin/bash\nkillall -9 AudioComponentRegistrar 2>/dev/null\nexit 0\n' > pkgscripts/postinstall
@@ -49,9 +49,9 @@ jobs:
 
           pkgbuild --root pkgroot --component-plist components.plist --scripts pkgscripts \
             --identifier com.sjamaudio.grimrepeater --version "$VERSION" --install-location / GrimRepeater-component.pkg
-          productbuild --package GrimRepeater-component.pkg "dmg/Install Grim Repeater v3.1.pkg"
+          productbuild --package GrimRepeater-component.pkg "dmg/Install Grim Repeater v3.2.pkg"
 
-          hdiutil create -volname "Grim Repeater v3.1" -srcfolder dmg -fs HFS+ -format UDZO -ov "Grim-Repeater-v3.1.dmg"
+          hdiutil create -volname "Grim Repeater v3.2" -srcfolder dmg -fs HFS+ -format UDZO -ov "Grim-Repeater-v3.2.dmg"
 
       - name: Install on this Mac
         if: github.ref == 'refs/heads/main'
@@ -93,6 +93,6 @@ jobs:
       - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
-          name: Grim-Repeater-v3.1-macOS
-          path: Grim-Repeater-v3.1.dmg
+          name: Grim-Repeater-v3.2-macOS
+          path: Grim-Repeater-v3.2.dmg
           if-no-files-found: error

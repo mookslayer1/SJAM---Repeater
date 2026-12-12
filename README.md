@@ -1,4 +1,4 @@
-# Grim Repeater v3.1
+# Grim Repeater v3.2
 
 SJAM Audio's triple delay plugin, built with JUCE 8. It comes as a VST3, plus an AU on macOS.
 
@@ -46,6 +46,10 @@ Each delay is a self-contained unit with its own Drive, Mod and Filter.
   - **Mix:** dry stays at unity up to 50 %, and wet reaches unity at 50 %.
   - **Output:** overall output level.
 
+## Plugin name and versions
+
+The plugin is always called **Grim Repeater** (files `Grim Repeater.vst3` / `.component`), so hosts like SuperRack and LUNA keep finding it in saved shows and sessions after an update. The version number is shown in the plugin window, and in the installer / DMG names.
+
 ## Building
 
 You need CMake 3.22+ and a C++17 compiler. JUCE 8.0.4 is downloaded automatically.
@@ -55,7 +59,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) builds on the developer's own Mac (a self-hosted runner registered to this repo). Each build on `main` installs itself into `~/Library/Audio/Plug-Ins` (VST3 + AU) and removes older Grim Repeater / SJAM Repeater copies. It also uploads **Grim-Repeater-v3.1.dmg** (containing `Install Grim Repeater v3.1.pkg`) as an artifact for sharing.
+GitHub Actions (`.github/workflows/build.yml`) builds on the developer's own Mac (a self-hosted runner registered to this repo). Each build on `main` installs itself into `~/Library/Audio/Plug-Ins` (VST3 + AU) and removes older Grim Repeater / SJAM Repeater copies. It also uploads **Grim-Repeater-v3.2.dmg** (containing `Install Grim Repeater v3.2.pkg`) as an artifact for sharing.
 
 To set up the runner on a Mac, get a token from *Settings → Actions → Runners → New self-hosted runner* and run:
 
