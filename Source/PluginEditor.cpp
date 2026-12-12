@@ -1,6 +1,21 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 
+// ---------------------------------------------------------------------------
+// Version shown in the window, taken from the project VERSION in CMakeLists.txt,
+// so it can never go out of date (e.g. "1.6.0" is shown as "v1.6").
+#ifndef JucePlugin_VersionString
+ #define JucePlugin_VersionString "0.0.0"
+#endif
+static juce::String sjamVersionText()
+{
+    auto v = juce::String (JucePlugin_VersionString);
+    if (v.retainCharacters (".").length() == 2 && v.endsWith (".0"))
+        v = v.dropLastCharacters (2);
+    return "v" + v;
+}
+
+
 namespace
 {
     namespace C
@@ -811,7 +826,7 @@ void RepeaterAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText ("Grim Repeater", nameArea, juce::Justification::centredLeft, false);
 
     g.setFont (font (10.5f, true));
-    drawEngraved (g, juce::String::fromUTF8 ("TRIPLE DELAY  \xc2\xb7  DRIVE  \xc2\xb7  MODULATION  \xc2\xb7  DUCKING"),
+    drawEngraved (g, juce::String::fromUTF8 ("TRIPLE DELAY  \xc2\xb7  DRIVE  \xc2\xb7  MODULATION  \xc2\xb7  DUCKING  \xc2\xb7  ") + sjamVersionText(),
                   header, juce::Justification::centredRight, C::dim.withAlpha (0.8f));
 
     // Drop shadows beneath every plate
