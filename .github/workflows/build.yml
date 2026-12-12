@@ -56,20 +56,30 @@ jobs:
       - name: Install on this Mac
         if: github.ref == 'refs/heads/main'
         run: |
-          VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
-          AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
+          # SuperRack (and most hosts) only scan the system plug-in folders, so install there.
+          # One-time setup that lets this runner write there without a password:
+          #   sudo chown "$(whoami)" /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components
+          SYS_VST3="/Library/Audio/Plug-Ins/VST3"
+          SYS_AU="/Library/Audio/Plug-Ins/Components"
+          USR_VST3="$HOME/Library/Audio/Plug-Ins/VST3"
+          USR_AU="$HOME/Library/Audio/Plug-Ins/Components"
+          shopt -s nullglob
+
+          if [ -w "$SYS_VST3" ] && [ -w "$SYS_AU" ]; then
+            VST3_DIR="$SYS_VST3"; AU_DIR="$SYS_AU"
+          else
+            VST3_DIR="$USR_VST3"; AU_DIR="$USR_AU"
+            echo "::warning::Can't write to $SYS_VST3 / $SYS_AU, so installing to your user folders (SuperRack won't see it there). Run once in Terminal: sudo chown \"\$(whoami)\" $SYS_VST3 $SYS_AU"
+          fi
           mkdir -p "$VST3_DIR" "$AU_DIR"
 
-          # Remove older Grim Repeater / SJAM Repeater builds so the DAW only lists this one
-          shopt -s nullglob
-          for f in "$VST3_DIR"/Grim\ Repeater*.vst3 "$VST3_DIR"/SJAM\ Repeater*.vst3 \
-                   "$AU_DIR"/Grim\ Repeater*.component "$AU_DIR"/SJAM\ Repeater*.component; do
-            rm -rf "$f" && echo "Removed $f"
-          done
-          for f in /Library/Audio/Plug-Ins/VST3/Grim\ Repeater*.vst3 /Library/Audio/Plug-Ins/VST3/SJAM\ Repeater*.vst3 \
-                   "/Library/Audio/Plug-Ins/Components/"Grim\ Repeater*.component "/Library/Audio/Plug-Ins/Components/"SJAM\ Repeater*.component; do
+          # Remove older Grim Repeater / SJAM Repeater copies from both places so hosts list only this one
+          for f in "$SYS_VST3"/Grim\ Repeater*.vst3 "$SYS_VST3"/SJAM\ Repeater*.vst3 \
+                   "$SYS_AU"/Grim\ Repeater*.component "$SYS_AU"/SJAM\ Repeater*.component \
+                   "$USR_VST3"/Grim\ Repeater*.vst3 "$USR_VST3"/SJAM\ Repeater*.vst3 \
+                   "$USR_AU"/Grim\ Repeater*.component "$USR_AU"/SJAM\ Repeater*.component; do
             if rm -rf "$f" 2>/dev/null; then echo "Removed $f"
-            else echo "::warning::Couldn't remove $f (it needs an admin password). Delete it in Finder so your DAW doesn't list two copies."
+            else echo "::warning::Couldn't remove $f (it needs an admin password). Delete it in Finder so your host doesn't list two copies."
             fi
           done
 
@@ -78,6 +88,7 @@ jobs:
           xattr -dr com.apple.quarantine "$VST3_DIR"/Grim\ Repeater*.vst3 "$AU_DIR"/Grim\ Repeater*.component 2>/dev/null || true
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           echo "Installed:"; ls -d "$VST3_DIR"/Grim\ Repeater*.vst3 "$AU_DIR"/Grim\ Repeater*.component
+          echo "Rescan VST3 plugins in SuperRack to pick up the new build."
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4
